@@ -48,7 +48,6 @@ pub struct Vehicle {
 /// Visual / stance / drive-feel override so crafts (and AI sharing a kit) differ.
 #[derive(Clone, Copy)]
 pub struct Kit {
-    pub body_model: &'static str,
     pub wheel_model: &'static str,
     pub tint: [f32; 4],
     pub half_track: f32,
@@ -158,19 +157,6 @@ pub fn spawn(
     let mut body_collider = clone_collider(&veh_config.body.collider);
     let mut wheel_collider = clone_collider(&veh_config.wheel.collider);
     if let Some(kit) = kit {
-        body_visual.model = kit.body_model.to_string();
-        body_visual.pos = mint::Vector3 {
-            x: 0.0,
-            y: -0.05,
-            z: 0.0,
-        };
-        // Kenney car-kit bodies already face +Z. race-future in vehicle.ron
-        // uses a 180 yaw; applying that here made opponents drive backwards.
-        body_visual.rot = mint::Vector3 {
-            x: 0.0,
-            y: 0.0,
-            z: 0.0,
-        };
         wheel_visual.model = kit.wheel_model.to_string();
         wheel_collider.friction *= kit.wheel_friction_scale;
         body_collider.friction *= kit.wheel_friction_scale;

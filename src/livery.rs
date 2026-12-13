@@ -311,6 +311,24 @@ fn face_normal(p: [Vec3; 3]) -> Vec3 {
     (p[1] - p[0]).cross(p[2] - p[0])
 }
 
+/// The smoothed normal at `q` in the plane of triangle `p` with corner normals `vn`.
+fn shade(p: [Vec3; 3], vn: [Vec3; 3], q: Vec3) -> Vec3 {
+    let (e1, e2, d) = (p[1] - p[0], p[2] - p[0], q - p[0]);
+    let (a, b, c) = (e1.dot(e1), e1.dot(e2), e2.dot(e2));
+    let det = a * c - b * b;
+    if det.abs() < 1e-12 {
+        return vn[0];
+    }
+    let w1 = (c * d.dot(e1) - b * d.dot(e2)) / det;
+    let w2 = (a * d.dot(e2) - b * d.dot(e1)) / det;
+    let n = vn[0] * (1.0 - w1 - w2) + vn[1] * w1 + vn[2] * w2;
+    if n.length_squared() > 1e-12 {
+        n.normalize()
+    } else {
+        vn[0]
+    }
+}
+
 /// Team `index`'s racer: procedural body (see [`racer`]) with its livery
 /// painted onto the paint panels as clipped color pieces. Plain materials
 /// only: Blade cooks base-color textures with generated mips that come out
@@ -331,7 +349,7 @@ pub fn racer_meshes(index: usize, stance: racer::Stance) -> Vec<glb::MeshData> {
         art(index, r, w, h)
     });
     let mut meshes = std::collections::BTreeMap::<(u8, Rgb), glb::MeshData>::new();
-    for &(surface, p3) in tris.iter() {
+    for &(surface, p3, vn) in tris.iter() {
         let n = face_normal(p3).normalize_or_zero();
         let (kind, pieces) = match surface {
             Surface::Paint => {
@@ -378,23 +396,24 @@ pub fn racer_meshes(index: usize, stance: racer::Stance) -> Vec<glb::MeshData> {
             Surface::Glass => (1, vec![([14, 16, 24], p3.to_vec())]),
             Surface::Trim => (2, vec![([44, 44, 50], p3.to_vec())]),
             Surface::Glow => (3, vec![(team.glow, p3.to_vec())]),
+            Surface::Halo => (4, vec![(team.glow, p3.to_vec())]),
+            Surface::Vent => (5, vec![([10, 10, 13], p3.to_vec())]),
         };
         for (color, piece) in pieces {
             let mesh = meshes.entry((kind, color)).or_insert_with(|| {
                 let lin = glb::srgb_to_linear(color);
                 glb::MeshData {
                     name: format!("{}-{kind}-{color:02x?}", team.name),
-                    base_color: if kind == 3 {
+                    base_color: if matches!(kind, 3 | 4) {
                         [0.02, 0.02, 0.02, 1.0]
                     } else {
                         lin
                     },
-                    metallic: [0.1, 0.6, 0.5, 0.0][kind as usize],
-                    roughness: [0.38, 0.12, 0.55, 0.9][kind as usize],
-                    emissive: if kind == 3 {
-                        [lin[0] * 6.0, lin[1] * 6.0, lin[2] * 6.0]
-                    } else {
-                        [0.0; 3]
+                    metallic: [0.1, 0.6, 0.5, 0.0, 0.0, 0.3][kind as usize],
+                    roughness: [0.38, 0.12, 0.55, 0.9, 0.9, 0.7][kind as usize],
+                    emissive: {
+                        let k = [0.0, 0.0, 0.0, 6.0, 0.9, 0.0][kind as usize];
+                        [lin[0] * k, lin[1] * k, lin[2] * k]
                     },
                     ..Default::default()
                 }
@@ -402,7 +421,7 @@ pub fn racer_meshes(index: usize, stance: racer::Stance) -> Vec<glb::MeshData> {
             let base = mesh.positions.len() as u32;
             for q in piece.iter() {
                 mesh.positions.push((*q).into());
-                mesh.normals.push(n.into());
+                mesh.normals.push(shade(p3, vn, *q).into());
                 mesh.tex_coords.push([0.0; 2]);
             }
             for k in 1..piece.len() as u32 - 1 {
@@ -427,11 +446,18 @@ pub fn model(
 ) -> Option<String> {
     let index = racer % TEAMS.len();
     let meshes = racer_meshes(index, stance);
-    let key = (
-        (stance.half_track * 100.0) as i32,
-        (stance.bulk * 100.0) as i32,
-    );
-    let rel = format!("generated/racer-{index}-{}-{}.glb", key.0, key.1);
+    // Everything that shapes the body is in the name, so a kit change never reuses a stale file.
+    let key = [
+        stance.half_track,
+        stance.bulk,
+        stance.front_z,
+        stance.rear_z,
+        stance.axle_y,
+        stance.wheel_radius,
+    ]
+    .map(|v| ((v * 1000.0).round() as i32).to_string())
+    .join("_");
+    let rel = format!("generated/racer-{index}-{key}.glb");
     // Unchanged files keep their mtime, so Blade's asset cache stays warm.
     let path = assets.join(&rel);
     let bytes = glb::encode_glb(&meshes).ok()?;
@@ -512,11 +538,49 @@ mod tests {
                 );
             }
             assert!(meshes.iter().any(|m| m.emissive != [0.0; 3]));
+            // Nozzles glow brighter than their halo, both in the team glow color.
+            let glow = glb::srgb_to_linear(team.glow);
+            let glows: Vec<_> = meshes.iter().filter(|m| m.emissive != [0.0; 3]).collect();
+            assert_eq!(glows.len(), 2);
+            for m in glows.iter() {
+                let k = m.emissive[0] / glow[0];
+                assert!((k - 6.0).abs() < 1e-3 || (k - 0.9).abs() < 1e-3, "{k}");
+                assert!((m.emissive[1] / glow[1] - k).abs() < 1e-3);
+            }
             for mesh in meshes.iter() {
                 assert_eq!(mesh.indices.len() % 3, 0);
                 assert!(mesh.positions.iter().flatten().all(|v| v.is_finite()));
             }
         }
+    }
+
+    #[test]
+    fn model_name_follows_every_stance_field() {
+        let base = racer::Stance {
+            half_track: 0.32,
+            front_z: 0.7,
+            rear_z: -0.8,
+            axle_y: -0.1,
+            wheel_radius: 0.3,
+            bulk: 1.0,
+        };
+        let dir = std::env::temp_dir().join("redline-livery-key-test");
+        let name = |s: racer::Stance| model(&dir, s, 0, &|_| None).unwrap();
+        let first = name(base);
+        let tweaks: [fn(&mut racer::Stance); 6] = [
+            |s| s.half_track += 0.05,
+            |s| s.bulk += 0.1,
+            |s| s.front_z += 0.1,
+            |s| s.rear_z -= 0.1,
+            |s| s.axle_y += 0.05,
+            |s| s.wheel_radius += 0.02,
+        ];
+        for tweak in tweaks {
+            let mut s = base;
+            tweak(&mut s);
+            assert_ne!(name(s), first);
+        }
+        assert_eq!(name(base), first);
     }
 
     #[test]
