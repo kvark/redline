@@ -210,6 +210,7 @@ impl Game {
     }
 
     fn respawn(&mut self) {
+        self.chase.cut();
         self.vehicle.teleport(&mut self.engine, &self.spawn);
         self.vehicle.reset_boost_stats();
         self.race.reset();
@@ -232,6 +233,7 @@ impl Game {
             orientation: planet::surface_quat(up, fwd),
         };
         self.vehicle.teleport(&mut self.engine, &next);
+        self.chase.cut();
     }
 
     fn on_draw(&mut self) -> time::Duration {
@@ -274,6 +276,7 @@ impl Game {
         self.egui_state
             .handle_platform_output(&self.window, egui_output.platform_output);
 
+        self.apply_feel();
         self.place_ghost();
         let camera = self.follow_camera();
         self.update_local_lights(glam::Vec3::from(camera.transform.position));
@@ -918,89 +921,31 @@ impl Game {
     }
 
     fn follow_camera(&mut self) -> blade_engine::FrameCamera {
-        let pose = self.vehicle.pose(&self.engine);
-        // Radial outward from planet center — the only reliable "up" on a sphere.
-        let up = pose.position.normalize_or_zero();
-        let fwd = project_tangent(pose.orientation * glam::Vec3::Z, up);
-        let desired = planet::surface_quat(up, fwd);
-
-        let dt = self.last_camera_update.elapsed().as_secs_f32();
-        self.last_camera_update = time::Instant::now();
-        let (lin, _) = self.engine.get_velocity(self.vehicle.body_handle);
-        let kick_target = if self.is_paused {
-            self.fov_kick
-        } else {
-            speed_fx::fov_kick_target(
-                glam::Vec3::from(lin).length(),
-                self.vehicle.boost_intensity().max(self.launch_thrust()),
-            )
-        };
-        self.fov_kick = speed_fx::ease_kick(self.fov_kick, kick_target, dt.min(0.1));
-        let t = 1.0 - (-dt * self.cam_config.speed).exp();
-        let smooth = self.last_camera_orient.slerp(desired, t.clamp(0.0, 1.0));
-        self.last_camera_orient = smooth;
-
-        let cc = &self.cam_config;
-        let back = smooth * -glam::Vec3::Z;
-        let cam_up = smooth * glam::Vec3::Y;
-        let cam_right = smooth * glam::Vec3::X;
-        let yaw = glam::Quat::from_axis_angle(cam_up, cc.azimuth);
-        // Positive altitude raises the camera (we look slightly down at the car).
-        // The previous sign was inverted, so the default altitude=0.35 placed the
-        // eye *under* the vehicle — that is what produced the "from the bottom"
-        // view. Radial clamps below still guard against extreme negative values
-        // and against the camera falling underground.
-        let pitch = glam::Quat::from_axis_angle(cam_right, cc.altitude);
-        let orbit = yaw * pitch;
-        let mut offset = orbit * (back * cc.distance + cam_up * cc.height);
-
-        // Keep the eye strictly above the car (positive radial component).
-        let min_above = (cc.height * 0.55).max(1.0);
-        let radial_before = offset.dot(up);
-        if radial_before < min_above {
-            offset += up * (min_above - radial_before);
-        }
-
-        let mut eye = pose.position + offset;
-
-        // Never let the camera fall underground relative to the vehicle radius.
-        let vehicle_r = pose.position.length();
-        let eye_r = eye.length();
-        let min_r = vehicle_r + 0.6;
-        if eye_r < min_r {
-            eye = eye.normalize_or_zero() * min_r;
-        }
-
-        let target = pose.position + cam_up * 0.6;
-        let view = glam::Mat4::look_at_rh(eye, target, cam_up);
-        let world = view.inverse();
-        let (_, rot, trans) = world.to_scale_rotation_translation();
-
-        // Lightweight state-trace journal (RUST_LOG=debug).
-        if self.frame_index.is_multiple_of(8) {
-            let rel_h = (eye - pose.position).dot(up);
-            let (lin, _) = self.engine.get_velocity(self.vehicle.body_handle);
-            let speed = glam::Vec3::from(lin).length();
-            log::debug!(
-                "cam_trace frame={} veh_r={:.2} eye_r={:.2} rel_h={:.2} radial_before={:.2} speed={:.1} cam_up·up={:.3} alt={:.2}",
-                self.frame_index,
-                vehicle_r,
-                eye.length(),
-                rel_h,
-                radial_before,
-                speed,
-                cam_up.dot(up),
-                cc.altitude,
-            );
-        }
+        let cam = self.chase.sample(self.render_alpha()).unwrap_or(feel::CamPose {
+            eye: glam::Vec3::ONE * 1e3,
+            target: glam::Vec3::ZERO,
+            up: glam::Vec3::Y,
+            fov_kick: 0.0,
+        });
+        let view = glam::Mat4::look_at_rh(cam.eye, cam.target, cam.up);
+        let (_, rot, trans) = view.inverse().to_scale_rotation_translation();
+        // Per-frame camera journal for jitter analysis (RUST_LOG=redline::cam=debug).
+        let fwd = rot * -glam::Vec3::Z;
+        let radial = trans.normalize_or_zero();
+        log::debug!(
+            target: "redline::cam",
+            "cam frame={} t={:.4} fwd={:.6},{:.6},{:.6} up={:.6},{:.6},{:.6}",
+            self.frame_index,
+            self.sim_time - (1.0 - self.render_alpha()) * PHYSICS_DT,
+            fwd.x, fwd.y, fwd.z, radial.x, radial.y, radial.z
+        );
         self.frame_index = self.frame_index.wrapping_add(1);
-
         blade_engine::FrameCamera {
             transform: blade_engine::Transform {
                 position: trans.into(),
                 orientation: rot.into(),
             },
-            fov_y: cc.fov + self.fov_kick,
+            fov_y: self.cam_config.fov + cam.fov_kick,
         }
     }
 }
