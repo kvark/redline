@@ -51,7 +51,6 @@ impl VehicleId {
 // AI opponents reuse these kits, so player and field share the same personality.
 
 pub const KIT_HATCH: vehicle::Kit = vehicle::Kit {
-    body_model: "models/hatchback-sports-body.glb",
     wheel_model: "models/wheel-racing.glb",
     tint: [1.0, 0.42, 0.32, 1.0],
     half_track: 0.32,
@@ -64,7 +63,6 @@ pub const KIT_HATCH: vehicle::Kit = vehicle::Kit {
 };
 
 pub const KIT_SEDAN: vehicle::Kit = vehicle::Kit {
-    body_model: "models/sedan-sports-body.glb",
     wheel_model: "models/wheel-dark.glb",
     tint: [0.42, 0.72, 1.0, 1.0],
     half_track: 0.32,
@@ -77,7 +75,6 @@ pub const KIT_SEDAN: vehicle::Kit = vehicle::Kit {
 };
 
 pub const KIT_TAXI: vehicle::Kit = vehicle::Kit {
-    body_model: "models/taxi-body.glb",
     wheel_model: "models/wheel-dark.glb",
     tint: [1.0, 1.0, 1.0, 1.0],
     half_track: 0.32,

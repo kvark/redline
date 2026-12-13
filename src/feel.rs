@@ -11,6 +11,8 @@ use vehicle::Isometry;
 // ---- Tuning: every feel knob lives here. ----
 /// A pose jump larger than this (m) in one step is a teleport: snap, don't blend.
 pub const SNAP_DISTANCE: f32 = 6.0;
+/// So is a turn larger than this (rad) in one step: automatic flip recovery stands the car up in place.
+pub const SNAP_ANGLE: f32 = 0.5;
 /// Spring rate (1/s) smoothing the accelerations that drive body tilt.
 pub const TILT_OMEGA: f32 = 9.0;
 /// Body roll / pitch (rad) per m/s² of lateral / longitudinal acceleration.
@@ -111,7 +113,8 @@ impl PoseTrack {
     }
     /// Returns true when the step was a teleport (snapped instead of blended).
     pub fn push(&mut self, pose: Isometry) -> bool {
-        let snap = pose.position.distance(self.curr.position) > SNAP_DISTANCE;
+        let snap = pose.position.distance(self.curr.position) > SNAP_DISTANCE
+            || pose.orientation.angle_between(self.curr.orientation) > SNAP_ANGLE;
         self.prev = if snap {
             pose.clone()
         } else {
@@ -473,7 +476,7 @@ mod tests {
         };
         let b = Isometry {
             position: glam::Vec3::new(2.0, 0.0, 0.0),
-            orientation: glam::Quat::from_rotation_y(1.0),
+            orientation: glam::Quat::from_rotation_y(0.4),
         };
         let mut track = PoseTrack::new(a.clone());
         assert!(!track.push(b.clone()));
@@ -482,7 +485,7 @@ mod tests {
         let mid = track.sample(0.5);
         assert!((mid.position.x - 1.0).abs() < 1e-6);
         let angle = mid.orientation.angle_between(glam::Quat::IDENTITY);
-        assert!((angle - 0.5).abs() < 1e-4, "{angle}");
+        assert!((angle - 0.2).abs() < 1e-4, "{angle}");
     }
 
     #[test]
@@ -494,6 +497,21 @@ mod tests {
         let mut track = PoseTrack::new(at(0.0));
         assert!(track.push(at(50.0)));
         assert_eq!(track.sample(0.0).position.x, 50.0);
+    }
+
+    #[test]
+    fn flip_recovery_snaps_in_place() {
+        let at = |angle: f32| Isometry {
+            position: glam::Vec3::ZERO,
+            orientation: glam::Quat::from_rotation_z(angle),
+        };
+        let mut track = PoseTrack::new(at(0.0));
+        assert!(!track.push(at(0.1)));
+        assert!(track.push(at(std::f32::consts::PI)));
+        assert_eq!(
+            track.sample(0.0).orientation,
+            at(std::f32::consts::PI).orientation
+        );
     }
 
     #[test]

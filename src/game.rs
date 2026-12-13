@@ -630,6 +630,10 @@ impl Game {
             self.controller.throttle().abs() > 0.15,
             dt,
         ));
+        if self.recovered_this_step != 0 {
+            // Stuck/flip recovery teleports like respawn: cut the camera too.
+            self.chase.cut();
+        }
         let (pose, linear, angular, forward_speed, lateral_speed) =
             self.vehicle.motion(&self.engine);
         if !drive_locked {
@@ -1546,6 +1550,10 @@ fn parse_cli() -> Cli {
             }
             _ => {}
         }
+    }
+    if cli.frame_dt.is_some() && cli.script.is_none() && cli.freeze_at.is_none() {
+        eprintln!("--frame-dt only applies with --script or --freeze-at; ignoring it");
+        cli.frame_dt = None;
     }
     if cli.smoke_frames.is_none() {
         cli.smoke_frames = match env::var("REDLINE_SMOKE") {
