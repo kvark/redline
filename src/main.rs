@@ -49,6 +49,7 @@ mod speed_fx;
 mod split;
 mod synth;
 mod trace;
+mod trackside;
 mod vehicle;
 
 use game::{Game, QuitEvent};
