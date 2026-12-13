@@ -1528,12 +1528,21 @@ fn read_asset_bytes(path: &std::path::Path) -> Vec<u8> {
     fs::read(path).unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()))
 }
 
-/// Racer `racer`'s team livery on its body (None keeps the stock paint).
+/// Racer `racer`'s team racer body for its kit's stance (None keeps the stock body).
 fn livery_model(cfg: &config::Vehicle, kit: Option<vehicle::Kit>, racer: usize) -> Option<String> {
-    let body = kit.map_or(cfg.body.visual.model.as_str(), |kit| kit.body_model);
+    let (front, rear) = (cfg.axles.first()?, cfg.axles.last()?);
+    let widest = front.x_wheels.iter().fold(0.0f32, |a, x| x.abs().max(a));
+    let stance = crate::racer::Stance {
+        half_track: kit.map_or(widest, |k| k.half_track),
+        front_z: front.z,
+        rear_z: rear.z,
+        axle_y: front.y,
+        wheel_radius: vehicle::shape_radius(&cfg.wheel.collider.shape).unwrap_or(0.3),
+        bulk: kit.map_or(1.0, |k| k.body_mass_scale),
+    };
     let read =
         |path: &std::path::Path| blade_engine::vfs::read(path).or_else(|| fs::read(path).ok());
-    livery::model(&assets_dir(), body, racer, &read)
+    livery::model(&assets_dir(), stance, racer, &read)
 }
 
 fn relative_model(assets: &std::path::Path, model: &std::path::Path) -> String {
