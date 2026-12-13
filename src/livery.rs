@@ -1,16 +1,17 @@
 //! Team liveries: one original team per racer id, with bold color blocks, a
-//! big mark, a race number and a katakana/kanji word. Teams are data
-//! ([`TEAMS`]) drawn by one layout ([`art`]) as convex shapes clipped into the
-//! body's paint triangles, emitted as a thin untextured shell over the stock
-//! body (plain materials only, so WebGL2-safe and crisp at any distance).
-//! Visual only. Color grammar (#44): amber is edge/limit and cyan is
-//! boost/go, so no team color sits in either hue band.
+//! big mark, a race number, a katakana/kanji word and an engine glow. Teams
+//! are data ([`TEAMS`]) drawn by one layout ([`art`]) as convex shapes clipped
+//! into the procedural racer's paint panels (plain materials only, so
+//! WebGL2-safe and crisp at any distance). Visual only. Color grammar (#44):
+//! amber is edge/limit and cyan is boost/go, so no team color sits in either
+//! hue band.
 
 use std::path::Path;
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 use crate::glb;
+use crate::racer::{self, Surface};
 
 type Rgb = [u8; 3];
 type Points = &'static [(f32, f32)];
@@ -34,6 +35,8 @@ pub struct Team {
     pub number: u8,
     /// Main block, second block, word ink, accent.
     pub colors: [Rgb; 4],
+    /// Engine nozzle glow.
+    pub glow: Rgb,
     /// Katakana/kanji word: per glyph, strokes as polylines in a unit box (y down).
     word: &'static [&'static [Points]],
     /// Mark polygons in a unit box centered on 0 (y down).
@@ -49,7 +52,7 @@ pub struct Team {
 #[rustfmt::skip]
 pub const TEAMS: [Team; 4] = [
     Team {
-        name: "Yari Works", number: 7,
+        name: "Yari Works", number: 7, glow: [255, 236, 228],
         colors: [[200, 16, 46], PAPER, INK, INK],
         // ヤリ
         word: &[
@@ -65,7 +68,7 @@ pub const TEAMS: [Team; 4] = [
         ],
     },
     Team {
-        name: "Kaze Racing", number: 23,
+        name: "Kaze Racing", number: 23, glow: [255, 40, 196],
         colors: [[98, 36, 204], [255, 66, 162], PAPER, PAPER],
         // カゼ
         word: &[
@@ -88,7 +91,7 @@ pub const TEAMS: [Team; 4] = [
         ],
     },
     Team {
-        name: "Hoshi Motive", number: 58,
+        name: "Hoshi Motive", number: 58, glow: [255, 54, 40],
         colors: [[134, 206, 40], INK, INK, INK],
         // ホシ
         word: &[
@@ -106,7 +109,7 @@ pub const TEAMS: [Team; 4] = [
         ],
     },
     Team {
-        name: "Kazan Heavy", number: 91,
+        name: "Kazan Heavy", number: 91, glow: [236, 40, 255],
         colors: [[28, 60, 212], PAPER, PAPER, [214, 22, 52]],
         // 火山
         word: &[
@@ -220,20 +223,29 @@ fn art(index: usize, region: usize, w: f32, h: f32) -> Vec<Shape> {
             art.poly(palette[team.mark_slots[s]], m, |p| c + p * size);
         }
     };
-    // Flank marks, numbers and words are sized to read from the chase camera.
+    // Sized to read from the chase camera: mark on the front pod, number on
+    // the waist, kana on the rear pod; on the roof, marks on both front pods
+    // and a big number on the wing.
     match region {
         0 | 1 => {
-            mark(&mut art, 0, at(0.15, 0.52), 0.62);
-            art.number(team.number, at(0.42, 0.58), 0.4, true);
-            let word = 0.34;
-            let c = at(0.6, 0.22) + Vec2::new(team.word.len() as f32, 1.0) * word * 0.5;
-            art.text(c2, team.word, c, word);
+            mark(&mut art, 0, at(0.28, 0.5), 0.32);
+            art.number(team.number, at(0.53, 0.52), 0.26, false);
+            let word = 0.22;
+            art.text(c2, team.word, at(0.8, 0.45), word);
         }
         2 => {
-            mark(&mut art, 1, Vec2::new(0.5 * w, 0.32), 0.5);
-            art.number(team.number, at(0.5, 0.5), 0.36, false);
+            for side in [-1.0, 1.0] {
+                mark(
+                    &mut art,
+                    1,
+                    Vec2::new(w * 0.5 + side * (w * 0.5 - 0.18), 0.28 * h),
+                    0.26,
+                );
+            }
+            art.number(team.number, at(0.5, 0.88), 0.28, false);
+            art.number(team.number, at(0.5, 0.16), 0.13, false);
         }
-        _ => art.number(team.number, at(0.5, 0.42), 0.3, false),
+        _ => {}
     }
     art.out
 }
@@ -295,157 +307,135 @@ fn paint(frag: Vec<Vec2>, shapes: &[Shape]) -> Vec<(Rgb, Vec<Vec2>)> {
     pieces
 }
 
-fn face_normal(p: [glam::Vec3; 3]) -> glam::Vec3 {
+fn face_normal(p: [Vec3; 3]) -> Vec3 {
     (p[1] - p[0]).cross(p[2] - p[0])
 }
 
-/// Build team `index`'s livery shell for a body GLB. `forward_z` is +1 for
-/// bodies whose nose points at +Z in model space, -1 for -Z.
-pub fn shell(body: &[u8], index: usize, forward_z: f32) -> Option<Vec<glb::MeshData>> {
-    let prims = glb::read_glb(body)?;
-    // Paint is the material (or colormap swatch) with the most upward- or
-    // sideways-facing area; glass, trim and the underside keep the stock look.
-    let key = |prim: &glb::Primitive, tri: &[u32]| -> String {
-        let name = prim.material["name"].as_str().unwrap_or("").to_string();
-        if prim.material["pbrMetallicRoughness"]["baseColorTexture"].is_null() {
-            return name;
-        }
-        let uv = tri.iter().fold([0.0f32; 2], |s, &i| {
-            let uv = prim.uvs[i as usize];
-            [s[0] + uv[0] / 3.0, s[1] + uv[1] / 3.0]
-        });
-        let cell = [(uv[0] * 16.0) as i32, (uv[1] * 4.0) as i32];
-        format!("{name}@{cell:?}")
-    };
-    let mut areas: Vec<(String, f32)> = Vec::new();
-    for prim in prims.iter() {
-        for tri in prim.indices.chunks(3) {
-            let n = face_normal([0, 1, 2].map(|k| prim.positions[tri[k] as usize]));
-            let k = key(prim, tri);
-            let up = (n.normalize_or_zero().y > -0.3) as u8 as f32;
-            let weight =
-                n.length() * 0.5 * up + 1e3 * k.to_lowercase().contains("paint") as u8 as f32;
-            match areas.iter_mut().find(|e| e.0 == k) {
-                Some(entry) => entry.1 += weight,
-                None => areas.push((k, weight)),
-            }
-        }
-    }
-    let paint_key = areas.iter().max_by(|a, b| a.1.total_cmp(&b.1))?.0.clone();
-
-    let (mut min, mut max) = (glam::Vec3::splat(f32::MAX), glam::Vec3::splat(f32::MIN));
-    for p in prims.iter().flat_map(|p| p.positions.iter()) {
-        min = min.min(*p);
-        max = max.max(*p);
-    }
-    let size = (max - min).max(glam::Vec3::splat(1e-3));
-    let forward = glam::Vec3::new(0.0, 0.0, forward_z);
-    let right = forward.cross(glam::Vec3::Y);
-    let nose = if forward_z > 0.0 { max.z } else { -min.z };
+/// Team `index`'s racer: procedural body (see [`racer`]) with its livery
+/// painted onto the paint panels as clipped color pieces. Plain materials
+/// only: Blade cooks base-color textures with generated mips that come out
+/// 75% zero (kvark/blade#432), and its raster samples them with implicit LOD,
+/// so a texture livery goes black at chase-cam distance.
+pub fn racer_meshes(index: usize, stance: racer::Stance) -> Vec<glb::MeshData> {
+    let team = &TEAMS[index];
+    let (tris, fr) = racer::build(stance);
+    let forward = Vec3::Z;
+    let right = forward.cross(Vec3::Y);
+    let width = fr.half_width * 2.0;
     let regions = [0, 1, 2, 3].map(|r| {
-        art(
-            index,
-            r,
-            [size.z, size.z, size.x, size.x][r],
-            [size.y, size.y, size.z, size.y][r],
-        )
+        let (w, h) = match r {
+            0 | 1 => (fr.length, fr.height),
+            2 => (width, fr.length),
+            _ => (width, fr.height),
+        };
+        art(index, r, w, h)
     });
-
-    let mut meshes = std::collections::BTreeMap::<Rgb, glb::MeshData>::new();
-    for prim in prims.iter() {
-        for tri in prim.indices.chunks(3) {
-            if key(prim, tri) != paint_key {
-                continue;
-            }
-            let corners = [0, 1, 2].map(|k| tri[k] as usize);
-            let p3 = corners.map(|i| prim.positions[i]);
-            let n = face_normal(p3).normalize_or_zero();
-            let side = n.dot(right);
-            let region = if n.y > 0.55 {
-                2
-            } else if side.abs() >= n.dot(forward).abs() {
-                if side > 0.0 { 0 } else { 1 }
-            } else {
-                3
-            };
-            let to_2d = |p: glam::Vec3| {
-                let a = nose - p.dot(forward);
-                let across = p.dot(right) + size.x * 0.5;
-                let down = max.y - p.y;
-                match region {
-                    0 | 1 => Vec2::new(a, down),
-                    2 => Vec2::new(across, a),
-                    _ => Vec2::new(across, down),
-                }
-            };
-            let p2 = p3.map(to_2d);
-            let det = (p2[1] - p2[0]).perp_dot(p2[2] - p2[0]);
-            // Undersides (and edge-on projections) just take the main color.
-            let plain = n.y < -0.55 || det.abs() < 1e-7;
-            let pieces = if plain {
-                vec![(TEAMS[index].colors[0], p2.to_vec())]
-            } else {
-                paint(p2.to_vec(), &regions[region])
-            };
-            for (color, piece) in pieces {
-                let mesh = meshes.entry(color).or_insert_with(|| glb::MeshData {
-                    name: format!("{}-{color:02x?}", TEAMS[index].name),
-                    base_color: glb::srgb_to_linear(color),
-                    metallic: 0.1,
-                    roughness: 0.42,
-                    ..Default::default()
-                });
-                let base = mesh.positions.len() as u32;
-                for (k, q) in piece.iter().enumerate() {
-                    // Barycentric weights of `q` in the 2D triangle.
-                    let (w1, w2) = if plain {
-                        ((k == 1) as u8 as f32, (k == 2) as u8 as f32)
-                    } else {
-                        (
-                            (*q - p2[0]).perp_dot(p2[2] - p2[0]) / det,
-                            (p2[1] - p2[0]).perp_dot(*q - p2[0]) / det,
-                        )
+    let mut meshes = std::collections::BTreeMap::<(u8, Rgb), glb::MeshData>::new();
+    for &(surface, p3) in tris.iter() {
+        let n = face_normal(p3).normalize_or_zero();
+        let (kind, pieces) = match surface {
+            Surface::Paint => {
+                let side = n.dot(right);
+                let region = if n.y > 0.55 {
+                    2
+                } else if side.abs() >= n.dot(forward).abs() {
+                    (side <= 0.0) as usize
+                } else {
+                    3
+                };
+                let to_2d = |p: Vec3| {
+                    let a = fr.nose_z - p.z;
+                    let across = p.dot(right) + fr.half_width;
+                    let down = fr.top_y - p.y;
+                    match region {
+                        0 | 1 => Vec2::new(a, down),
+                        2 => Vec2::new(across, a),
+                        _ => Vec2::new(across, down),
+                    }
+                };
+                let p2 = p3.map(to_2d);
+                let det = (p2[1] - p2[0]).perp_dot(p2[2] - p2[0]);
+                if n.y < -0.55 || det.abs() < 1e-7 {
+                    (0, vec![(team.colors[0], p3.to_vec())])
+                } else {
+                    let lift = |q: Vec2| {
+                        let w1 = (q - p2[0]).perp_dot(p2[2] - p2[0]) / det;
+                        let w2 = (p2[1] - p2[0]).perp_dot(q - p2[0]) / det;
+                        p3[0] * (1.0 - w1 - w2) + p3[1] * w1 + p3[2] * w2 + n * LIFT
                     };
-                    let w0 = 1.0 - w1 - w2;
-                    let normal = (prim.normals[corners[0]] * w0
-                        + prim.normals[corners[1]] * w1
-                        + prim.normals[corners[2]] * w2)
-                        .normalize_or(n);
-                    let pos = p3[0] * w0 + p3[1] * w1 + p3[2] * w2 + n * LIFT;
-                    mesh.positions.push(pos.into());
-                    mesh.normals.push(normal.into());
-                    mesh.tex_coords.push([0.0; 2]);
+                    let pieces = paint(p2.to_vec(), &regions[region]);
+                    let pieces = pieces.into_iter().map(|(color, piece)| {
+                        // Keep the outward winding if the projection mirrored it.
+                        let mut piece: Vec<Vec3> = piece.into_iter().map(lift).collect();
+                        if face_normal([piece[0], piece[1], piece[2]]).dot(n) < 0.0 {
+                            piece.reverse();
+                        }
+                        (color, piece)
+                    });
+                    (0, pieces.collect())
                 }
-                // Keep the stock winding: flip the fan if projection mirrored it.
-                let flip = !plain && (det > 0.0) != (area(&piece) > 0.0);
-                for k in 1..piece.len() as u32 - 1 {
-                    let (b, c) = if flip { (k + 1, k) } else { (k, k + 1) };
-                    mesh.indices.extend_from_slice(&[base, base + b, base + c]);
+            }
+            Surface::Glass => (1, vec![([14, 16, 24], p3.to_vec())]),
+            Surface::Trim => (2, vec![([44, 44, 50], p3.to_vec())]),
+            Surface::Glow => (3, vec![(team.glow, p3.to_vec())]),
+        };
+        for (color, piece) in pieces {
+            let mesh = meshes.entry((kind, color)).or_insert_with(|| {
+                let lin = glb::srgb_to_linear(color);
+                glb::MeshData {
+                    name: format!("{}-{kind}-{color:02x?}", team.name),
+                    base_color: if kind == 3 {
+                        [0.02, 0.02, 0.02, 1.0]
+                    } else {
+                        lin
+                    },
+                    metallic: [0.1, 0.6, 0.5, 0.0][kind as usize],
+                    roughness: [0.38, 0.12, 0.55, 0.9][kind as usize],
+                    emissive: if kind == 3 {
+                        [lin[0] * 6.0, lin[1] * 6.0, lin[2] * 6.0]
+                    } else {
+                        [0.0; 3]
+                    },
+                    ..Default::default()
                 }
+            });
+            let base = mesh.positions.len() as u32;
+            for q in piece.iter() {
+                mesh.positions.push((*q).into());
+                mesh.normals.push(n.into());
+                mesh.tex_coords.push([0.0; 2]);
+            }
+            for k in 1..piece.len() as u32 - 1 {
+                mesh.indices
+                    .extend_from_slice(&[base, base + k, base + k + 1]);
             }
         }
     }
-    let meshes: Vec<glb::MeshData> = meshes.into_values().collect();
-    (!meshes.is_empty()).then_some(meshes)
+    meshes
+        .into_values()
+        .filter(|m| !m.indices.is_empty())
+        .collect()
 }
 
-/// Model path (relative to `assets`) of racer `racer`'s livery shell for
-/// `body_model`, (re)written when its bytes change.
+/// Model path (relative to `assets`) of racer `racer`'s body for `stance`,
+/// (re)written when its bytes change.
 pub fn model(
     assets: &Path,
-    body_model: &str,
+    stance: racer::Stance,
     racer: usize,
     read_file: &dyn Fn(&Path) -> Option<Vec<u8>>,
 ) -> Option<String> {
     let index = racer % TEAMS.len();
-    let stem = Path::new(body_model).file_stem()?.to_str()?;
-    // Kenney car-kit bodies face +Z; the race-future body faces -Z.
-    let forward_z = [1.0, -1.0][stem.starts_with("race-future") as usize];
-    let meshes = shell(&read_file(&assets.join(body_model))?, index, forward_z)?;
-    let rel = format!("generated/livery-{index}-{stem}.glb");
+    let meshes = racer_meshes(index, stance);
+    let key = (
+        (stance.half_track * 100.0) as i32,
+        (stance.bulk * 100.0) as i32,
+    );
+    let rel = format!("generated/racer-{index}-{}-{}.glb", key.0, key.1);
     // Unchanged files keep their mtime, so Blade's asset cache stays warm.
     let path = assets.join(&rel);
-    if read_file(&path) != glb::encode_glb(&meshes).ok() {
+    let bytes = glb::encode_glb(&meshes).ok()?;
+    if read_file(&path).as_ref() != Some(&bytes) {
         glb::write_glb(&path, &meshes).ok()?;
     }
     Some(rel)
@@ -475,7 +465,7 @@ mod tests {
     #[test]
     fn teams_avoid_amber_and_cyan() {
         for team in TEAMS.iter() {
-            for c in team.colors.iter().copied().chain([PAPER, INK]) {
+            for c in team.colors.iter().copied().chain([PAPER, INK, team.glow]) {
                 let (h, s) = hue_sat(c);
                 let reserved = (25.0..62.0).contains(&h) || (165.0..205.0).contains(&h);
                 assert!(s < 0.3 || !reserved, "{} uses {c:?} (hue {h})", team.name);
@@ -502,19 +492,17 @@ mod tests {
     }
 
     #[test]
-    fn shells_paint_with_every_team_color() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models");
+    fn racers_paint_with_every_team_color() {
         for (index, team) in TEAMS.iter().enumerate() {
-            let (model, forward) = [
-                ("race-future-body.glb", -1.0),
-                ("hatchback-sports-body.glb", 1.0),
-                ("sedan-sports-body.glb", 1.0),
-                ("taxi-body.glb", 1.0),
-            ][index];
-            let Ok(body) = std::fs::read(dir.join(model)) else {
-                return;
+            let stance = racer::Stance {
+                half_track: [0.5, 0.32][index % 2],
+                front_z: 0.7,
+                rear_z: -0.8,
+                axle_y: -0.1,
+                wheel_radius: 0.3,
+                bulk: 0.8 + index as f32 * 0.15,
             };
-            let meshes = shell(&body, index, forward).expect("shell");
+            let meshes = racer_meshes(index, stance);
             let colors: Vec<[f32; 4]> = meshes.iter().map(|m| m.base_color).collect();
             for c in team.colors.iter().chain([&PAPER]) {
                 assert!(
@@ -523,14 +511,10 @@ mod tests {
                     team.name
                 );
             }
+            assert!(meshes.iter().any(|m| m.emissive != [0.0; 3]));
             for mesh in meshes.iter() {
                 assert_eq!(mesh.indices.len() % 3, 0);
-                let bad = mesh
-                    .positions
-                    .iter()
-                    .filter(|p| !p.iter().all(|v| v.is_finite()))
-                    .count();
-                assert_eq!(bad, 0, "{} of {}", mesh.name, mesh.positions.len());
+                assert!(mesh.positions.iter().flatten().all(|v| v.is_finite()));
             }
         }
     }

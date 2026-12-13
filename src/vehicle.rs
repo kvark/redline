@@ -172,16 +172,26 @@ pub fn spawn(
         wheel_collider.friction *= kit.wheel_friction_scale;
         body_collider.friction *= kit.wheel_friction_scale;
     }
-    // A team livery is a decal shell over the body (same pose) carrying its
-    // own colors, so the kit tint is dropped for it. Visual only.
+    // A team racer body replaces the stock body visual in the physics body
+    // frame and carries its own colors, so the kit tint is dropped. Visual only.
     let tint = kit.map(|kit| kit.tint).filter(|_| livery.is_none());
-    let livery_visual = livery.map(|model| blade_engine::config::Visual {
-        model,
-        ..clone_visual(&body_visual)
-    });
+    if let Some(model) = livery {
+        body_visual.model = model;
+        body_visual.pos = mint::Vector3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        body_visual.rot = mint::Vector3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+        body_visual.scale = 1.0;
+    }
     let body_config = blade_engine::config::Object {
         name: "vehicle/body".to_string(),
-        visuals: [body_visual].into_iter().chain(livery_visual).collect(),
+        visuals: vec![body_visual],
         colliders: vec![body_collider],
         additional_mass: None,
     };
@@ -816,7 +826,7 @@ pub fn recovery_pose(
     }
 }
 
-fn shape_radius(shape: &blade_engine::config::Shape) -> Option<f32> {
+pub fn shape_radius(shape: &blade_engine::config::Shape) -> Option<f32> {
     match *shape {
         blade_engine::config::Shape::Ball { radius } => Some(radius),
         blade_engine::config::Shape::Cylinder { radius, .. } => Some(radius),
