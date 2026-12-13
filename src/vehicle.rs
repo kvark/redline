@@ -16,6 +16,9 @@ pub struct Wheel {
 
 pub struct Vehicle {
     pub body_handle: blade_engine::ObjectHandle,
+    /// (physics body, visual proxy) pairs, body first then wheels. Visuals ride
+    /// on collider-less proxies so render code can interpolate and tilt them.
+    pub visuals: Vec<(blade_engine::ObjectHandle, blade_engine::ObjectHandle)>,
     pub jump_impulse: f32,
     pub roll_impulse: f32,
     pub body_mass: f32,
@@ -189,9 +192,10 @@ pub fn spawn(
         };
         body_visual.scale = 1.0;
     }
+    let body_visuals = vec![body_visual];
     let body_config = blade_engine::config::Object {
         name: "vehicle/body".to_string(),
-        visuals: vec![body_visual],
+        visuals: Vec::new(),
         colliders: vec![body_collider],
         additional_mass: None,
     };
@@ -201,13 +205,15 @@ pub fn spawn(
         blade_engine::DynamicInput::Full,
     );
     engine.set_ccd_enabled(body_handle, true);
+    let body_proxy = add_visual_proxy(engine, "vehicle/body-visual", body_visuals, &pose);
     if let Some(tint) = tint {
-        engine.set_color_tint(body_handle, tint);
+        engine.set_color_tint(body_proxy, tint);
     }
 
     let wheel_radius = shape_radius(&wheel_collider.shape).unwrap_or(0.28);
     let mut vehicle = Vehicle {
         body_handle,
+        visuals: vec![(body_handle, body_proxy)],
         jump_impulse,
         roll_impulse: veh_config.roll_impulse,
         body_mass,
@@ -229,7 +235,7 @@ pub fn spawn(
     };
     let wheel_config = blade_engine::config::Object {
         name: "vehicle/wheel".to_string(),
-        visuals: vec![wheel_visual],
+        visuals: Vec::new(),
         colliders: vec![wheel_collider],
         additional_mass: None,
     };
@@ -268,6 +274,17 @@ pub fn spawn(
                 },
                 blade_engine::DynamicInput::Full,
             );
+            let wheel_pose = Isometry {
+                position: spawn_pos + offset,
+                orientation: wheel_rot,
+            };
+            let wheel_proxy = add_visual_proxy(
+                engine,
+                "vehicle/wheel-visual",
+                vec![clone_visual(&wheel_visual)],
+                &wheel_pose,
+            );
+            vehicle.visuals.push((wheel_handle, wheel_proxy));
 
             let wheel_angular_freedoms = mint::Vector3 {
                 x: Some(blade_engine::FreedomAxis {
@@ -369,6 +386,23 @@ pub fn spawn(
     }
 
     vehicle
+}
+
+/// A static, collider-less object carrying visuals; posed every frame by
+/// [`crate::feel`] and invisible to the simulation.
+fn add_visual_proxy(
+    engine: &mut blade_engine::Engine,
+    name: &str,
+    visuals: Vec<blade_engine::config::Visual>,
+    pose: &Isometry,
+) -> blade_engine::ObjectHandle {
+    let object = blade_engine::config::Object {
+        name: name.to_string(),
+        visuals,
+        colliders: Vec::new(),
+        additional_mass: None,
+    };
+    engine.add_object(&object, pose.to_blade(), blade_engine::DynamicInput::Empty)
 }
 
 /// 1 when the wheels should track straight, 0 at/above a small steer deadzone.
@@ -652,6 +686,9 @@ impl Vehicle {
             }
         }
         engine.remove_object(self.body_handle);
+        for &(_, proxy) in self.visuals.iter() {
+            engine.remove_object(proxy);
+        }
     }
 
     pub fn wheel_radius(&self) -> f32 {

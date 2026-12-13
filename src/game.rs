@@ -19,6 +19,7 @@ use crate::config;
 use crate::control;
 use crate::countdown;
 use crate::edge_dust;
+use crate::feel;
 use crate::gate_pylons;
 use crate::ghost;
 use crate::lap_callout;
@@ -37,11 +38,19 @@ use crate::trace;
 use crate::vehicle;
 use crate::vehicle::Isometry;
 
+/// Fixed step keeps Rapier/controls identical on lavapipe, a real GPU, and
+/// WebGL2 — frame time only changes how many steps we catch up.
+const PHYSICS_DT: f32 = 0.01;
+
 pub struct Game {
     engine: blade_engine::Engine,
     last_physics_update: time::Instant,
-    last_camera_update: time::Instant,
-    last_camera_orient: glam::Quat,
+    /// Render-side interpolation + body tilt for the player and AI (index 0 = player).
+    feel_racers: Vec<feel::Racer>,
+    /// Spring chase camera stepped on the fixed tick.
+    chase: feel::ChaseCam,
+    /// `--frame-dt`: pretend each redraw took this long (capture pacing).
+    frame_dt: Option<f32>,
     is_paused: bool,
     pub(crate) window: winit::window::Window,
     egui_state: egui_winit::State,
@@ -59,8 +68,6 @@ pub struct Game {
     track_spacing: f32,
     /// Ribbon boost pads for the active circuit (one strip per timed sector).
     boost_pads: Vec<boost_pad::Pad>,
-    /// Eased chase-camera FOV kick (radians) from speed + boost.
-    fov_kick: f32,
     spawn: Isometry,
     world_handles: Vec<blade_engine::ObjectHandle>,
     in_menu: bool,
@@ -301,8 +308,9 @@ impl Game {
         Self {
             engine,
             last_physics_update: time::Instant::now(),
-            last_camera_update: time::Instant::now(),
-            last_camera_orient: spawn.orientation,
+            feel_racers: Vec::new(),
+            chase: feel::ChaseCam::default(),
+            frame_dt: cli.frame_dt,
             is_paused: in_menu,
             window,
             egui_state,
@@ -317,7 +325,6 @@ impl Game {
             race_stats: race_stats::RaceStats::default(),
             track_spacing: spacing,
             boost_pads,
-            fov_kick: 0.0,
             spawn,
             world_handles,
             in_menu,
@@ -379,7 +386,7 @@ impl Game {
         self.race = race;
         self.track_spacing = track_spacing(&self.planet.track);
         self.active_map = map;
-        self.last_camera_orient = self.spawn.orientation;
+        self.chase.cut();
     }
 
     fn open_menu(&mut self) {
@@ -417,8 +424,7 @@ impl Game {
         }
         self.race.reset();
         self.race_stats.reset();
-        self.fov_kick = 0.0;
-        self.last_camera_orient = self.spawn.orientation;
+        self.chase.cut();
         self.in_menu = false;
         self.is_paused = false;
         self.throttle_forward = false;
@@ -447,14 +453,13 @@ impl Game {
     }
 
     fn update_time(&mut self) {
-        let wall = self.last_physics_update.elapsed().as_secs_f32();
+        let wall = self
+            .frame_dt
+            .unwrap_or_else(|| self.last_physics_update.elapsed().as_secs_f32());
         self.last_physics_update = time::Instant::now();
         if self.is_paused || self.frozen() {
             return;
         }
-        // Fixed step keeps Rapier/controls identical on lavapipe, a real GPU,
-        // and WebGL2 — frame time only changes how many steps we catch up.
-        const PHYSICS_DT: f32 = 0.01;
         self.physics_accum = (self.physics_accum + wall).min(0.35);
         // Scripts may run dozens of steps per redraw so a 30s lap finishes in
         // seconds of wall time under software raster. Playable caps catch-up
@@ -468,6 +473,7 @@ impl Game {
             }
             self.physics_accum -= PHYSICS_DT;
             self.step_physics(PHYSICS_DT);
+            self.observe_feel(PHYSICS_DT);
             steps += 1;
         }
         if self.script.is_none() && steps >= max_steps {
@@ -482,6 +488,67 @@ impl Game {
                 PHYSICS_DT * 1e3,
                 self.physics_accum * 1e3
             );
+        }
+    }
+
+    /// Blend factor between the last two fixed steps for this frame.
+    fn render_alpha(&self) -> f32 {
+        if self.frozen() {
+            1.0
+        } else {
+            (self.physics_accum / PHYSICS_DT).clamp(0.0, 1.0)
+        }
+    }
+
+    /// Read-only: record this step's poses for interpolation, tilt and camera.
+    fn observe_feel(&mut self, dt: f32) {
+        let vehicles: Vec<&vehicle::Vehicle> = std::iter::once(&self.vehicle)
+            .chain(self.ai_drivers.iter().map(|d| &d.vehicle))
+            .collect();
+        let stale = self.feel_racers.len() != vehicles.len()
+            || !self
+                .feel_racers
+                .iter()
+                .zip(&vehicles)
+                .all(|(r, v)| r.matches(v));
+        if stale {
+            self.feel_racers = vehicles
+                .iter()
+                .map(|v| feel::Racer::new(&self.engine, v))
+                .collect();
+            self.chase.cut();
+        }
+        for (racer, vehicle) in self.feel_racers.iter_mut().zip(&vehicles) {
+            racer.observe(&self.engine, vehicle, dt);
+        }
+        let boost = self.vehicle.boost_intensity().max(self.launch_thrust());
+        let player = &self.feel_racers[0];
+        if player.snapped {
+            self.chase.cut();
+        }
+        let (velocity, _) = self.engine.get_velocity(self.vehicle.body_handle);
+        let input = feel::CamInput {
+            chassis: player.chassis(),
+            velocity: velocity.into(),
+            boost,
+            accel: player.tilt.sample(1.0),
+            config: &self.cam_config,
+        };
+        self.chase.step(&input, dt);
+    }
+
+    /// Pose every visual proxy at the render instant (never touches the sim).
+    fn apply_feel(&mut self) {
+        if self.chase.sample(1.0).is_none() || self.feel_racers.is_empty() {
+            self.observe_feel(0.0);
+        }
+        let alpha = self.render_alpha();
+        let vehicles =
+            std::iter::once(&self.vehicle).chain(self.ai_drivers.iter().map(|d| &d.vehicle));
+        for (racer, vehicle) in self.feel_racers.iter().zip(vehicles) {
+            if racer.matches(vehicle) {
+                racer.apply(&mut self.engine, vehicle, alpha);
+            }
         }
     }
 
@@ -1038,7 +1105,9 @@ impl Game {
             .playing
             .as_ref()
             .filter(|_| !self.in_menu && session.lapper.running())
-            .and_then(|g| g.pose(session.lapper.clock()));
+            .and_then(|g| {
+                g.pose(session.lapper.clock() - (1.0 - self.render_alpha()) * PHYSICS_DT)
+            });
         if pose.is_some() && self.ghost_object.is_none() {
             let assets = assets_dir();
             let Some(model) = ghost::write_model(&assets.join("generated")) else {
@@ -1301,6 +1370,7 @@ fn wants_lights(script: Option<trace::Script>, smoke: Option<u32>) -> bool {
 
 struct Cli {
     freeze_at: Option<f32>,
+    frame_dt: Option<f32>,
     smoke_frames: Option<u32>,
     record_path: Option<PathBuf>,
     script: Option<trace::Script>,
@@ -1383,6 +1453,7 @@ fn parse_cli() -> Cli {
     // Recording still needs a filesystem, so it stays off.
     let mut cli = Cli {
         freeze_at: None,
+        frame_dt: None,
         smoke_frames: None,
         record_path: None,
         script: None,
@@ -1434,6 +1505,7 @@ fn parse_cli() -> Cli {
 fn parse_cli() -> Cli {
     let mut cli = Cli {
         freeze_at: None,
+        frame_dt: None,
         smoke_frames: None,
         record_path: None,
         script: None,
@@ -1465,6 +1537,9 @@ fn parse_cli() -> Cli {
             }
             "--championship" => {
                 cli.championship = true;
+            }
+            "--frame-dt" => {
+                cli.frame_dt = args.next().and_then(|value| value.parse().ok());
             }
             "--freeze-at" => {
                 cli.freeze_at = args.next().and_then(|value| value.parse().ok());

@@ -28,6 +28,7 @@ mod config;
 mod control;
 mod countdown;
 mod edge_dust;
+mod feel;
 mod game;
 mod gate_pylons;
 mod ghost;

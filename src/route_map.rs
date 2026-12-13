@@ -185,7 +185,7 @@ pub fn show(
             center + egui::vec2(-5.0, 6.0),
         ],
         egui::Color32::WHITE,
-        egui::Stroke::new(1.5, egui::Color32::BLACK),
+        egui::Stroke::new(1.5_f32, egui::Color32::BLACK),
     ));
     painter.text(
         rect.left_bottom() + egui::vec2(6.0, -4.0),
