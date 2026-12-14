@@ -40,6 +40,12 @@ const WALL_SPAN: usize = 32;
 /// Samples per wall slab: long faces keep the vertex count down.
 const WALL_STEP: usize = 2;
 
+/// Hidden faces of a ground-standing mass in a segment frame (across, up,
+/// along): the side away from the ribbon and the underside are never seen.
+const HIDE_REAR: u8 = 1 << 1 | 1 << 3;
+/// Along-track end caps, hidden where neighbouring slabs butt together.
+const HIDE_ENDS: u8 = 1 << 4 | 1 << 5;
+
 /// Material slots of the kit, one GLB mesh each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Paint {
@@ -65,7 +71,6 @@ const PAINTS: [Paint; 14] = [
     Paint::Crowd(0), Paint::Crowd(1),
 ];
 
-/// sRGB spectator tones: dark and desaturated, warmed toward the dusk light.
 /// sRGB spectator tones: muted dusk browns, lighter than the concrete tiers.
 const CROWD: [[u8; 3]; 2] = [[118, 92, 86], [166, 136, 116]];
 
@@ -78,8 +83,8 @@ pub fn look(paint: Paint) -> ([f32; 3], [f32; 3]) {
         Paint::Lamp => ([1.0, 0.86, 0.66], [7.0, 5.4, 3.6]),
         Paint::Magenta => ([1.0, 0.1, 0.6], [5.0, 0.35, 3.0]),
         Paint::Concrete => ([0.3, 0.29, 0.27], [0.0; 3]),
-        Paint::Rock => ([0.32, 0.07, 0.025], [0.0; 3]),
-        Paint::Ochre => ([0.6, 0.2, 0.06], [0.0; 3]),
+        Paint::Rock => ([0.12, 0.03, 0.016], [0.0; 3]),
+        Paint::Ochre => ([0.42, 0.13, 0.04], [0.0; 3]),
         Paint::Crowd(i) => {
             let c = glb::srgb_to_linear(CROWD[i % CROWD.len()]);
             ([c[0], c[1], c[2]], [0.0; 3])
@@ -136,6 +141,18 @@ impl Kit {
     /// Box with half extents along an (x, y, z) frame.
     fn block(&mut self, paint: Paint, center: Vec3, axes: [Vec3; 3], half: Vec3) {
         self.paint(paint).push(center, axes, half);
+    }
+
+    /// Like block, without the faces in the skip mask.
+    fn block_skipping(
+        &mut self,
+        paint: Paint,
+        center: Vec3,
+        axes: [Vec3; 3],
+        half: Vec3,
+        skip: u8,
+    ) {
+        self.paint(paint).push_skipping(center, axes, half, skip);
     }
 
     /// Thin bar from `a` to `b` lying on `board`.
@@ -285,6 +302,21 @@ impl Seg {
     fn slab(&self, kit: &mut Kit, paint: Paint, x: f32, hx: f32, y0: f32, y1: f32) {
         let half = Vec3::new(hx, (y1 - y0) * 0.5, self.half_len * 1.02);
         kit.block(paint, self.at(x, (y0 + y1) * 0.5, 0.0), self.axes, half);
+    }
+
+    /// Slab standing on the ground facing the ribbon, with the hidden rear
+    /// and underside dropped (plus any extra faces in the skip mask).
+    fn mass(
+        &self,
+        kit: &mut Kit,
+        paint: Paint,
+        (x, hx): (f32, f32),
+        (y0, y1): (f32, f32),
+        skip: u8,
+    ) {
+        let half = Vec3::new(hx, (y1 - y0) * 0.5, self.half_len * 1.02);
+        let at = self.at(x, (y0 + y1) * 0.5, 0.0);
+        kit.block_skipping(paint, at, self.axes, half, HIDE_REAR | skip);
     }
 }
 
@@ -463,8 +495,9 @@ fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: 
         for t in 0..STAND_TIERS {
             let x = -(t as f32 + 0.5) * TIER_DEPTH;
             let top = (t + 1) as f32 * TIER_RISE;
-            seg.slab(kit, Paint::Concrete, x, TIER_DEPTH * 0.5, -SINK, top);
-            // Spectators: small squat figures with varied tones and gaps.
+            let ends = if j == 0 || j == STAND_SPAN * 2 { 0 } else { HIDE_ENDS };
+            seg.mass(kit, Paint::Concrete, (x, TIER_DEPTH * 0.5), (-SINK, top), ends);
+            // Spectators: small figures with varied tones, gaps and heads.
             let len = seg.half_len * 2.0;
             let seats = (len / SEAT_PITCH).round().max(1.0) as usize;
             let pitch = len / seats as f32;
@@ -476,15 +509,20 @@ fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: 
                 }
                 let z = -seg.half_len + (s as f32 + 0.5) * pitch;
                 let tone = Paint::Crowd((hash(key + 2) * CROWD.len() as f32) as usize);
-                let tall = 0.56 + 0.18 * hash(key + 3);
-                let wide = 0.13 + 0.04 * hash(key + 4);
+                let tall = 0.7 + 0.2 * hash(key + 3);
+                let wide = 0.16 + 0.04 * hash(key + 4);
                 // Stand near the front lip of the tier, jittered back.
                 let fx = -(t as f32) * TIER_DEPTH - 0.3 - 0.35 * hash(key + 5);
                 let body = seg.at(fx, top + tall * 0.5, z);
-                kit.block(tone, body, seg.axes, Vec3::new(0.13, tall * 0.5, wide));
+                let half = Vec3::new(0.14, tall * 0.5, wide);
+                kit.block_skipping(tone, body, seg.axes, half, HIDE_REAR);
+                // A lighter head on the shoulders reads as a person from afar.
+                let head = seg.at(fx, top + tall + 0.1, z);
+                let half = Vec3::new(0.1, 0.1, 0.1);
+                kit.block_skipping(Paint::Crowd(1), head, seg.axes, half, HIDE_REAR);
             }
         }
-        seg.slab(kit, Paint::Concrete, -depth - 0.1, 0.1, -SINK, roof);
+        seg.mass(kit, Paint::Concrete, (-depth - 0.1, 0.1), (-SINK, roof), HIDE_ENDS);
         seg.slab(kit, Paint::Frame, (1.8 - depth) * 0.5, (1.8 + depth) * 0.5, roof, roof + 0.3);
         // Canopy fascia: dark dusk brown instead of hot magenta.
         seg.slab(kit, Paint::Frame, 1.8, 0.06, roof - 0.7, roof + 0.3);
@@ -514,10 +552,10 @@ fn canyon(kit: &mut Kit, track: &[planet::TrackSample], center: usize, edge: f32
             for layer in 0..3 {
                 let r = hash(i / WALL_STEP * 13 + layer * 5 + (side > 0.0) as usize);
                 let sunk = if layer == 0 { SINK + 2.0 } else { 0.0 };
-                let rise = (5.0 + 3.0 * r) * ramp + sunk;
+                let rise = (4.0 + 2.5 * r) * ramp + sunk;
                 let back = layer as f32 * 1.4;
                 let paint = if layer % 2 == 0 { Paint::Rock } else { Paint::Ochre };
-                seg.slab(kit, paint, -back - 3.0, 3.0, y, y + rise);
+                seg.mass(kit, paint, (-back - 3.0, 3.0), (y, y + rise), 0);
                 // Dark shadow strata: thin quads on the visible face only.
                 for b in 1..3 {
                     let by = y + rise * b as f32 / 3.0 + (r - 0.5) * 0.6;
@@ -528,14 +566,14 @@ fn canyon(kit: &mut Kit, track: &[planet::TrackSample], center: usize, edge: f32
                 y += rise;
             }
             // Lighter rim along the top edge, catching the dusk light.
-            kit.face(Paint::White, &seg, -2.8 + 0.06, y - 0.55, y + 0.05);
+            kit.face(Paint::White, &seg, -2.8 + 0.06, y - 0.9, y + 0.05);
         }
     }
     // Mesa: a wide butte behind the right-hand wall, mid-section.
     let i = (center + n - 2 * WALL_STEP) % n;
     let seg = Seg::span(track, i, 2 * WALL_STEP, -(edge + WALL_GAP + 9.0), ground);
-    seg.slab(kit, Paint::Rock, -12.0, 12.0, -SINK - 2.0, 26.0);
-    seg.slab(kit, Paint::Ochre, -12.0, 12.3, 26.0, 28.5);
+    seg.mass(kit, Paint::Rock, (-9.0, 9.0), (-SINK - 2.0, 20.0), 0);
+    seg.mass(kit, Paint::Ochre, (-9.0, 9.3), (20.0, 22.0), 0);
 }
 
 fn gantry(

@@ -24,11 +24,26 @@ pub(crate) struct Boxes {
 impl Boxes {
     /// Axis-aligned box in the (x, y, z) frame around `center`.
     pub(crate) fn push(&mut self, center: glam::Vec3, axes: [glam::Vec3; 3], half: glam::Vec3) {
+        self.push_skipping(center, axes, half, 0);
+    }
+
+    /// Box without the faces in the skip mask (bit 2 * axis + (sign < 0)):
+    /// faces nothing can see still cost triangles in the shadow and main passes.
+    pub(crate) fn push_skipping(
+        &mut self,
+        center: glam::Vec3,
+        axes: [glam::Vec3; 3],
+        half: glam::Vec3,
+        skip: u8,
+    ) {
         let half = half.to_array();
         for (axis, &normal) in axes.iter().enumerate() {
             let (u, v) = (axes[(axis + 1) % 3], axes[(axis + 2) % 3]);
             let (hu, hv) = (half[(axis + 1) % 3], half[(axis + 2) % 3]);
-            for sign in [1.0f32, -1.0] {
+            for (side, sign) in [1.0f32, -1.0].into_iter().enumerate() {
+                if skip & (1 << (2 * axis + side)) != 0 {
+                    continue;
+                }
                 let n = normal * sign;
                 let c = center + n * half[axis];
                 let base = self.positions.len() as u32;
