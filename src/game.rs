@@ -1617,6 +1617,11 @@ fn livery_model(cfg: &config::Vehicle, kit: Option<vehicle::Kit>, racer: usize) 
         axle_y: front.y,
         wheel_radius: vehicle::shape_radius(&cfg.wheel.collider.shape).unwrap_or(0.3),
         bulk: kit.map_or(1.0, |k| k.body_mass_scale),
+        tyre_half_width: match cfg.wheel.collider.shape {
+            blade_engine::config::Shape::Cylinder { half_height, .. } => half_height,
+            _ => 0.13,
+        },
+        max_steer: front.max_steering_angle.to_radians(),
     };
     let read =
         |path: &std::path::Path| blade_engine::vfs::read(path).or_else(|| fs::read(path).ok());

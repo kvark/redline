@@ -454,6 +454,8 @@ pub fn model(
         stance.rear_z,
         stance.axle_y,
         stance.wheel_radius,
+        stance.tyre_half_width,
+        stance.max_steer,
     ]
     .map(|v| ((v * 1000.0).round() as i32).to_string())
     .join("_");
@@ -527,6 +529,8 @@ mod tests {
                 axle_y: -0.1,
                 wheel_radius: 0.3,
                 bulk: 0.8 + index as f32 * 0.15,
+                tyre_half_width: 0.13,
+                max_steer: 0.56,
             };
             let meshes = racer_meshes(index, stance);
             let colors: Vec<[f32; 4]> = meshes.iter().map(|m| m.base_color).collect();
@@ -563,17 +567,21 @@ mod tests {
             axle_y: -0.1,
             wheel_radius: 0.3,
             bulk: 1.0,
+            tyre_half_width: 0.13,
+            max_steer: 0.56,
         };
         let dir = std::env::temp_dir().join("redline-livery-key-test");
         let name = |s: racer::Stance| model(&dir, s, 0, &|_| None).unwrap();
         let first = name(base);
-        let tweaks: [fn(&mut racer::Stance); 6] = [
+        let tweaks: [fn(&mut racer::Stance); 8] = [
             |s| s.half_track += 0.05,
             |s| s.bulk += 0.1,
             |s| s.front_z += 0.1,
             |s| s.rear_z -= 0.1,
             |s| s.axle_y += 0.05,
             |s| s.wheel_radius += 0.02,
+            |s| s.tyre_half_width += 0.02,
+            |s| s.max_steer += 0.05,
         ];
         for tweak in tweaks {
             let mut s = base;
