@@ -32,6 +32,8 @@ const TIER_DEPTH: f32 = 1.4;
 const TIER_RISE: f32 = 1.1;
 const STAND_SPAN: usize = 8;
 const STAND_SIDE: f32 = 1.0;
+/// Seat pitch along a grandstand tier.
+const SEAT_PITCH: f32 = 0.55;
 /// Canyon wall face past the ribbon edge, and samples per wall section.
 pub const WALL_GAP: f32 = 7.0;
 const WALL_SPAN: usize = 32;
@@ -51,13 +53,26 @@ pub enum Paint {
     Concrete,
     Rock,
     Ochre,
+    /// Muted dusk crowd tones, index picks one of `CROWD`.
+    Crowd(usize),
 }
 
 #[rustfmt::skip]
-const PAINTS: [Paint; 12] = [
+const PAINTS: [Paint; 17] = [
     Paint::Frame, Paint::White, Paint::Amber, Paint::Lamp, Paint::Magenta,
     Paint::Team(0), Paint::Team(1), Paint::Team(2), Paint::Team(3),
     Paint::Concrete, Paint::Rock, Paint::Ochre,
+    Paint::Crowd(0), Paint::Crowd(1), Paint::Crowd(2), Paint::Crowd(3),
+    Paint::Crowd(4),
+];
+
+/// sRGB spectator tones: dark and desaturated, warmed toward the dusk light.
+const CROWD: [[u8; 3]; 5] = [
+    [62, 50, 52],
+    [104, 80, 76],
+    [132, 106, 92],
+    [84, 68, 76],
+    [160, 132, 112],
 ];
 
 /// Linear base colour and emissive of each paint.
@@ -71,6 +86,10 @@ pub fn look(paint: Paint) -> ([f32; 3], [f32; 3]) {
         Paint::Concrete => ([0.3, 0.29, 0.27], [0.0; 3]),
         Paint::Rock => ([0.32, 0.07, 0.025], [0.0; 3]),
         Paint::Ochre => ([0.6, 0.2, 0.06], [0.0; 3]),
+        Paint::Crowd(i) => {
+            let c = glb::srgb_to_linear(CROWD[i % CROWD.len()]);
+            ([c[0], c[1], c[2]], [0.0; 3])
+        }
         Paint::Team(i) => {
             let c = glb::srgb_to_linear(livery::TEAMS[i % livery::TEAMS.len()].colors[0]);
             ([c[0], c[1], c[2]], [c[0] * 0.35, c[1] * 0.35, c[2] * 0.35])
@@ -422,13 +441,12 @@ fn sponsor(kit: &mut Kit, board: &Board, k: usize) {
     }
 }
 
-/// Tiered grandstand beside the grid: six tall concrete tiers with a
-/// team-colour crowd band on each, a back wall, and a canopy with a lit
-/// magenta fascia.
+/// Tiered grandstand beside the grid: six tall concrete tiers with muted
+/// dusk-toned spectators scattered along each, a back wall, and a canopy
+/// with a dark fascia.
 #[rustfmt::skip]
 fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: f32, ground: &impl Fn(Vec3) -> f32) {
     let n = track.len();
-    let teams = livery::TEAMS.len();
     let depth = STAND_TIERS as f32 * TIER_DEPTH;
     let roof = STAND_TIERS as f32 * TIER_RISE + 3.6;
     for j in 0..=STAND_SPAN * 2 {
@@ -438,12 +456,30 @@ fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: 
             let x = -(t as f32 + 0.5) * TIER_DEPTH;
             let top = (t + 1) as f32 * TIER_RISE;
             seg.slab(kit, Paint::Concrete, x, TIER_DEPTH * 0.5, -SINK, top);
-            let team = Paint::Team((i / 2 + t) % teams);
-            seg.slab(kit, team, x - 0.15, 0.32, top, top + 0.75);
+            // Spectators: small squat figures with varied tones and gaps.
+            let len = seg.half_len * 2.0;
+            let seats = (len / SEAT_PITCH).round().max(1.0) as usize;
+            let pitch = len / seats as f32;
+            for s in 0..seats {
+                let key = (i * 977 + t * 131 + s * 17 + 5) % 1_000_003;
+                // Empty seats and the odd aisle break the rows up.
+                if hash(key) < 0.38 || s % 7 == 3 {
+                    continue;
+                }
+                let z = -seg.half_len + (s as f32 + 0.5) * pitch;
+                let tone = Paint::Crowd((hash(key + 2) * CROWD.len() as f32) as usize);
+                let tall = 0.42 + 0.16 * hash(key + 3);
+                let wide = 0.09 + 0.03 * hash(key + 4);
+                // Stand near the front lip of the tier, jittered back.
+                let fx = -(t as f32) * TIER_DEPTH - 0.3 - 0.35 * hash(key + 5);
+                let body = seg.at(fx, top + tall * 0.5, z);
+                kit.block(tone, body, seg.axes, Vec3::new(0.11, tall * 0.5, wide));
+            }
         }
         seg.slab(kit, Paint::Concrete, -depth - 0.1, 0.1, -SINK, roof);
         seg.slab(kit, Paint::Frame, (1.8 - depth) * 0.5, (1.8 + depth) * 0.5, roof, roof + 0.3);
-        seg.slab(kit, Paint::Magenta, 1.8, 0.06, roof - 0.7, roof + 0.3);
+        // Canopy fascia: dark dusk brown instead of hot magenta.
+        seg.slab(kit, Paint::Frame, 1.8, 0.06, roof - 0.7, roof + 0.3);
         seg.slab(kit, Paint::Lamp, 1.2, 0.2, roof - 0.08, roof);
         if j % 4 == 0 {
             let at = seg.at(1.3, (roof - SINK) * 0.5, -seg.half_len);
@@ -453,7 +489,8 @@ fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: 
 }
 
 /// Red Canyon strata walls on both sides of a stretch: three tall rock and
-/// ochre bands stepping back as they rise, tapered at the ends, with a
+/// ochre bands stepping back as they rise, dark shadow strata and a lighter
+/// rim on the top edge, tapered at the ends, with a
 /// flat-topped mesa standing behind the middle.
 #[rustfmt::skip]
 fn canyon(kit: &mut Kit, track: &[planet::TrackSample], center: usize, edge: f32, ground: &impl Fn(Vec3) -> f32) {
@@ -473,8 +510,17 @@ fn canyon(kit: &mut Kit, track: &[planet::TrackSample], center: usize, edge: f32
                 let back = layer as f32 * 1.4;
                 let paint = if layer % 2 == 0 { Paint::Rock } else { Paint::Ochre };
                 seg.slab(kit, paint, -back - 3.0, 3.0, y, y + rise);
+                // Dark shadow strata across the face, two per layer.
+                for b in 1..3 {
+                    let by = y + rise * b as f32 / 3.0 + (r - 0.5) * 0.6;
+                    if by > 0.3 {
+                        seg.slab(kit, Paint::Frame, -back + 0.05, 0.05, by - 0.22, by + 0.22);
+                    }
+                }
                 y += rise;
             }
+            // Lighter rim along the top edge, catching the dusk light.
+            seg.slab(kit, Paint::Ochre, -2.8 + 0.1, 0.45, y - 0.3, y + 0.2);
         }
     }
     // Mesa: a wide butte behind the right-hand wall, mid-section.
