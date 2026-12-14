@@ -83,6 +83,10 @@ pub fn generate(config: config::Planet, out_dir: &Path) -> GeneratedPlanet {
     let mut grit: Vec<MeshBuilder> = (0..GRIT.len())
         .map(|i| MeshBuilder::new(&format!("track-grit-{i}")))
         .collect();
+    // Same tones, split by how far the face is into the night side.
+    let mut grit_night: Vec<MeshBuilder> = (0..GRIT.len() * NIGHT_LEVELS)
+        .map(|i| MeshBuilder::new(&format!("track-grit-night-{i}")))
+        .collect();
     for (face_index, face) in faces.iter().enumerate() {
         let a = displaced[face[0] as usize];
         let b = displaced[face[1] as usize];
@@ -94,7 +98,12 @@ pub fn generate(config: config::Planet, out_dir: &Path) -> GeneratedPlanet {
         if trackish {
             track_mesh.push_triangle(a, b, c, config.radius);
             let tone = hash_u32(face_index as u32 ^ config.seed) as usize % GRIT.len();
-            grit[tone].push_triangle(a, b, c, config.radius);
+            let night = night_level((a + b + c).normalize_or_zero());
+            if night == 0 {
+                grit[tone].push_triangle(a, b, c, config.radius);
+            } else {
+                grit_night[(night - 1) * GRIT.len() + tone].push_triangle(a, b, c, config.radius);
+            }
         } else {
             let center = (a + b + c) / 3.0;
             let relative_height = (center.length() - config.radius) / config.height_amp;
@@ -141,6 +150,18 @@ pub fn generate(config: config::Planet, out_dir: &Path) -> GeneratedPlanet {
             let c = [0.36 * shade, 0.17 * shade, 0.10 * shade, 1.0];
             visual_meshes.push(builder.finish(c, 0.0, 0.82, [0.0; 3]));
         }
+    }
+    for (i, builder) in grit_night.into_iter().enumerate() {
+        if builder.is_empty() {
+            continue;
+        }
+        let shade = GRIT[i % GRIT.len()];
+        let level = (i / GRIT.len() + 1) as f32 / NIGHT_LEVELS as f32;
+        let c = [0, 1, 2].map(|k| {
+            let day = [0.36, 0.17, 0.10][k];
+            (day + (NIGHT_RIBBON[k] - day) * level) * shade
+        });
+        visual_meshes.push(builder.finish([c[0], c[1], c[2], 1.0], 0.0, 0.82, [0.0; 3]));
     }
     let keep = ["iron-outcrops"];
     visual_meshes.extend(
@@ -545,6 +566,25 @@ const STRATA: [[u8; 3]; 6] = [
     [218, 148, 88],
     [230, 172, 110],
 ];
+/// Night-side ribbon albedo (linear): a lighter, still warm hardpan so the
+/// racing line separates from the rust terrain where only the ambient fill
+/// lights the ground. The sunlit ribbon keeps the stock color, so daytime
+/// matches exactly.
+const NIGHT_RIBBON: [f32; 3] = [0.68, 0.42, 0.26];
+/// Sun dot product of a face normal: fully night below `NIGHT_FULL`, fully
+/// day above `NIGHT_NONE`; the band between blends the two ribbon colors.
+const NIGHT_FULL: f32 = -0.22;
+const NIGHT_NONE: f32 = 0.02;
+/// Night levels the blend is quantized into (one material each).
+const NIGHT_LEVELS: usize = 4;
+
+/// 0 on the sunlit side, else 1..=`NIGHT_LEVELS` deeper into the night.
+fn night_level(normal: glam::Vec3) -> usize {
+    let d = normal.dot(SUN_DIRECTION.normalize());
+    let t = ((NIGHT_NONE - d) / (NIGHT_NONE - NIGHT_FULL)).clamp(0.0, 1.0);
+    (t * NIGHT_LEVELS as f32).ceil() as usize
+}
+
 /// Track tone shades around the stock ribbon color.
 const GRIT: [f32; 4] = [0.84, 0.95, 1.05, 1.2];
 /// Meters of planet relief per terrain stratum.
