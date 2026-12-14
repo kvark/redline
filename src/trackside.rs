@@ -40,9 +40,11 @@ const WALL_SPAN: usize = 32;
 /// Samples per wall slab: long faces keep the vertex count down.
 const WALL_STEP: usize = 2;
 
-/// Hidden faces of a ground-standing mass in a segment frame (across, up,
-/// along): the side away from the ribbon and the underside are never seen.
-const HIDE_REAR: u8 = 1 << 1 | 1 << 3;
+/// Face masks for a box in a segment frame (across, up, along). The underside
+/// of anything standing on the ground is never seen.
+const HIDE_BELOW: u8 = 1 << 3;
+/// Side away from the ribbon: only hidden where another mass abuts it.
+const HIDE_REAR: u8 = 1 << 1;
 /// Along-track end caps, hidden where neighbouring slabs butt together.
 const HIDE_ENDS: u8 = 1 << 4 | 1 << 5;
 
@@ -65,14 +67,15 @@ pub enum Paint {
 
 #[rustfmt::skip]
 const PAINTS: [Paint; 14] = [
+    // Big occluders first: they draw first and early-z rejects what they hide.
+    Paint::Concrete, Paint::Rock, Paint::Ochre,
     Paint::Frame, Paint::White, Paint::Amber, Paint::Lamp, Paint::Magenta,
     Paint::Team(0), Paint::Team(1), Paint::Team(2), Paint::Team(3),
-    Paint::Concrete, Paint::Rock, Paint::Ochre,
     Paint::Crowd(0), Paint::Crowd(1),
 ];
 
 /// sRGB spectator tones: muted dusk browns, lighter than the concrete tiers.
-const CROWD: [[u8; 3]; 2] = [[118, 92, 86], [166, 136, 116]];
+const CROWD: [[u8; 3]; 2] = [[112, 86, 92], [188, 156, 132]];
 
 /// Linear base colour and emissive of each paint.
 pub fn look(paint: Paint) -> ([f32; 3], [f32; 3]) {
@@ -304,8 +307,8 @@ impl Seg {
         kit.block(paint, self.at(x, (y0 + y1) * 0.5, 0.0), self.axes, half);
     }
 
-    /// Slab standing on the ground facing the ribbon, with the hidden rear
-    /// and underside dropped (plus any extra faces in the skip mask).
+    /// Slab standing on the ground facing the ribbon, with the underside
+    /// dropped (plus any extra faces in the skip mask).
     fn mass(
         &self,
         kit: &mut Kit,
@@ -316,7 +319,7 @@ impl Seg {
     ) {
         let half = Vec3::new(hx, (y1 - y0) * 0.5, self.half_len * 1.02);
         let at = self.at(x, (y0 + y1) * 0.5, 0.0);
-        kit.block_skipping(paint, at, self.axes, half, HIDE_REAR | skip);
+        kit.block_skipping(paint, at, self.axes, half, HIDE_BELOW | skip);
     }
 }
 
@@ -492,11 +495,12 @@ fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: 
     for j in 0..=STAND_SPAN * 2 {
         let i = (start + n - STAND_SPAN + j) % n;
         let seg = Seg::new(track, i, STAND_SIDE * (edge + STAND_GAP), ground);
+        // End caps only where the stand really ends: the rest abut.
+        let ends = if j == 0 || j == STAND_SPAN * 2 { 0 } else { HIDE_ENDS };
         for t in 0..STAND_TIERS {
             let x = -(t as f32 + 0.5) * TIER_DEPTH;
             let top = (t + 1) as f32 * TIER_RISE;
-            let ends = if j == 0 || j == STAND_SPAN * 2 { 0 } else { HIDE_ENDS };
-            seg.mass(kit, Paint::Concrete, (x, TIER_DEPTH * 0.5), (-SINK, top), ends);
+            seg.mass(kit, Paint::Concrete, (x, TIER_DEPTH * 0.5), (-SINK, top), HIDE_REAR | ends);
             // Spectators: small figures with varied tones, gaps and heads.
             let len = seg.half_len * 2.0;
             let seats = (len / SEAT_PITCH).round().max(1.0) as usize;
@@ -508,21 +512,25 @@ fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: 
                     continue;
                 }
                 let z = -seg.half_len + (s as f32 + 0.5) * pitch;
-                let tone = Paint::Crowd((hash(key + 2) * CROWD.len() as f32) as usize);
+                // Dark jackets and mauve coats under pale heads read as people.
+                let coat = if hash(key + 2) < 0.5 { Paint::Crowd(0) } else { Paint::Frame };
                 let tall = 0.7 + 0.2 * hash(key + 3);
                 let wide = 0.16 + 0.04 * hash(key + 4);
                 // Stand near the front lip of the tier, jittered back.
                 let fx = -(t as f32) * TIER_DEPTH - 0.3 - 0.35 * hash(key + 5);
-                let body = seg.at(fx, top + tall * 0.5, z);
-                let half = Vec3::new(0.14, tall * 0.5, wide);
-                kit.block_skipping(tone, body, seg.axes, half, HIDE_REAR);
-                // A lighter head on the shoulders reads as a person from afar.
-                let head = seg.at(fx, top + tall + 0.1, z);
-                let half = Vec3::new(0.1, 0.1, 0.1);
-                kit.block_skipping(Paint::Crowd(1), head, seg.axes, half, HIDE_REAR);
+                let skip = HIDE_BELOW;
+                let torso = seg.at(fx, top + (tall - 0.2) * 0.5, z);
+                let half = Vec3::new(0.12, (tall - 0.2) * 0.5, wide * 0.8);
+                kit.block_skipping(coat, torso, seg.axes, half, skip);
+                // Broad shoulders, then a lighter head.
+                let shoulders = seg.at(fx, top + tall - 0.1, z);
+                let half = Vec3::new(0.14, 0.1, wide * 1.2);
+                kit.block_skipping(coat, shoulders, seg.axes, half, skip);
+                let head = seg.at(fx, top + tall + 0.12, z);
+                kit.block_skipping(Paint::Crowd(1), head, seg.axes, Vec3::splat(0.11), skip);
             }
         }
-        seg.mass(kit, Paint::Concrete, (-depth - 0.1, 0.1), (-SINK, roof), HIDE_ENDS);
+        seg.mass(kit, Paint::Concrete, (-depth - 0.1, 0.1), (-SINK, roof), ends);
         seg.slab(kit, Paint::Frame, (1.8 - depth) * 0.5, (1.8 + depth) * 0.5, roof, roof + 0.3);
         // Canopy fascia: dark dusk brown instead of hot magenta.
         seg.slab(kit, Paint::Frame, 1.8, 0.06, roof - 0.7, roof + 0.3);
