@@ -303,7 +303,16 @@ impl Game {
             vehicle,
             veh_config,
             ai_drivers,
-            cam_config: config::Camera::default(),
+            cam_config: cli.camera.map_or_else(
+                config::Camera::default,
+                |[azimuth, altitude, distance, height]| config::Camera {
+                    azimuth,
+                    altitude,
+                    distance,
+                    height,
+                    ..config::Camera::default()
+                },
+            ),
             planet,
             planet_cfg,
             race,
@@ -1377,6 +1386,9 @@ fn wants_lights(script: Option<trace::Script>, smoke: Option<u32>) -> bool {
 }
 
 struct Cli {
+    /// '--camera az,alt,dist,height': fixed orbit (radians, m) for review
+    /// shots from behind scenery.
+    camera: Option<[f32; 4]>,
     freeze_at: Option<f32>,
     frame_dt: Option<f32>,
     smoke_frames: Option<u32>,
@@ -1462,6 +1474,7 @@ fn parse_cli() -> Cli {
     let mut cli = Cli {
         freeze_at: None,
         frame_dt: None,
+        camera: None,
         smoke_frames: None,
         record_path: None,
         script: None,
@@ -1514,6 +1527,7 @@ fn parse_cli() -> Cli {
     let mut cli = Cli {
         freeze_at: None,
         frame_dt: None,
+        camera: None,
         smoke_frames: None,
         record_path: None,
         script: None,
@@ -1548,6 +1562,13 @@ fn parse_cli() -> Cli {
             }
             "--frame-dt" => {
                 cli.frame_dt = args.next().and_then(|value| value.parse().ok());
+            }
+            "--camera" => {
+                let values: Vec<f32> = args
+                    .next()
+                    .map(|text| text.split(',').filter_map(|v| v.parse().ok()).collect())
+                    .unwrap_or_default();
+                cli.camera = <[f32; 4]>::try_from(values).ok();
             }
             "--freeze-at" => {
                 cli.freeze_at = args.next().and_then(|value| value.parse().ok());
