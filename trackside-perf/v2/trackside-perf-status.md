@@ -14,3 +14,7 @@ Shadow pass: REDLINE_NO_SHADOWS=1: ff6486d 207.5, #59 221.5. Shadows are ~17-18%
 results8 round 1 (partial): ff6486d 252 | bec0728 271 | cc51624 273 (so #57 speed FX ~0) | PR minus stand/canyon 257 | minus stand/canyon/barriers/boards 252 | minus whole trackside 252.
 => everything outside the trackside kit is neutral; barriers+boards ~ +1.5-2%, stand+canyon fill ~ +4-5%.
 
+- 09:20 results8 final (3 rounds, CPU s): ff6486d 255.3 | bec0728 269.8 | cc51624 273.6 (+7.2%) | minus stand+canyon 260.5 | minus +barriers+boards 255.8 | minus whole trackside 254.4. => stand+canyon fill ~13 s (5.0%), barriers+boards ~4.7 s (1.8%), #57 ~1.4%, rest ~0.
+- PR comment with attribution posted (issuecomment-7706906399). Now testing draw order (trackside before terrain, RL_FIRST) for early-z.
+- 09:35 draw order test (RL_FIRST, trackside before terrain, exp binary): base 278.9 vs first 275.0 CPU s (-1.4%, rounds -1/-5/-5 s), trace identical. Implemented for real in work branch (commit locally): scenery before terrain + PAINTS order (big occluders first), crowd torso+shoulders+pale head over dark/mauve coats, back-wall/tier end caps restored at stand ends, rear faces restored for canyon/mesa/back wall, new --camera az,alt,dist,height flag. Benchmarking v3 vs main/pre (results10.txt).
+- 09:50 results10 (4 rounds, load rising, noisy): pre 282.1 | cc51624 301.3 | v3 (reorder + new crowd) 303.5. Reordering draw order showed no gain (RL_FIRST -1.4% was within noise) -> reverted reorder, kept crowd/end caps/--camera as v4.
