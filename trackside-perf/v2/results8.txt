@@ -1,0 +1,7 @@
+a1-pre load=2.53->3.64 wall=89s cpu_total=252.2s frames=700 cpu_mean=123.76ms cpu_p95=139.97ms render_mean=96.66ms render_p95=109.06ms 
+b1-bec load=3.64->4.15 wall=93s cpu_total=270.6s frames=700 cpu_mean=129.91ms cpu_p95=145.23ms render_mean=102.65ms render_p95=115.65ms 
+c1-main load=4.15->3.43 wall=92s cpu_total=272.9s frames=700 cpu_mean=128.33ms cpu_p95=143.80ms render_mean=101.02ms render_p95=113.28ms 
+d1-skipboth load=3.43->3.31 wall=89s cpu_total=257.0s frames=700 cpu_mean=124.47ms cpu_p95=138.52ms render_mean=97.51ms render_p95=110.23ms 
+e1-noboards load=3.31->3.45 wall=87s cpu_total=251.6s frames=700 cpu_mean=121.03ms cpu_p95=134.83ms render_mean=94.08ms render_p95=104.30ms 
+f1-notrackside load=3.45->3.92 wall=87s cpu_total=251.8s frames=700 cpu_mean=121.89ms cpu_p95=137.75ms render_mean=94.48ms render_p95=107.54ms 
+a2-pre load=3.92->3.12 wall=90s cpu_total=255.5s frames=700 cpu_mean=125.41ms cpu_p95=140.65ms render_mean=98.09ms render_p95=109.76ms 
