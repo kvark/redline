@@ -316,9 +316,9 @@ impl Game {
     fn populate_speed_lines(&self, ui: &egui::Ui) {
         let (lin, _) = self.engine.get_velocity(self.vehicle.body_handle);
         let speed = glam::Vec3::from(lin).length();
-        let boost = self.vehicle.boost_intensity().max(self.launch_thrust());
-        let intensity = speed_fx::line_intensity(speed, boost);
-        let streaks = speed_fx::streaks(intensity, self.sim_time);
+        let surge = self.speed_surge;
+        let intensity = speed_fx::line_intensity(speed, surge.level);
+        let streaks = speed_fx::streaks(intensity, self.sim_time, surge.flash);
         if streaks.is_empty() {
             return;
         }
@@ -333,36 +333,49 @@ impl Game {
         let focus = egui::pos2(rect.center().x, rect.top() + rect.height() * 0.46);
         let reach = (rect.width().powi(2) + rect.height().powi(2)).sqrt() * 0.5;
         let scale = rect.height() / 720.0;
-        let [r, g, b] = speed_fx::line_color(boost);
+        let [r, g, b] = speed_fx::line_color(surge.level);
         let mut mesh = egui::Mesh::default();
-        // Tunnel vignette: clear inside, dusk-dark toward the corners.
+        // Tunnel vignette: an ellipse hugging all four screen edges, clear
+        // through the middle, dusk-dark at the rim.
+        let radii = rect.size() * 0.5;
         let dark = (speed_fx::vignette(intensity) * 255.0) as u8;
-        let edge = egui::Color32::from_rgba_unmultiplied(8, 4, 16, dark);
-        const RING: u32 = 32;
-        for k in 0..RING {
-            let a = k as f32 / RING as f32 * consts::TAU;
-            let dir = egui::vec2(a.cos(), a.sin());
-            mesh.colored_vertex(focus + dir * (reach * 0.55), egui::Color32::TRANSPARENT);
-            mesh.colored_vertex(focus + dir * (reach * 1.05), edge);
-        }
-        for k in 0..RING {
-            let (i0, i1) = (2 * k, 2 * ((k + 1) % RING));
-            mesh.add_triangle(i0, i0 + 1, i1 + 1);
-            mesh.add_triangle(i0, i1 + 1, i1);
+        let rim = egui::Color32::from_rgba_unmultiplied(8, 4, 16, dark);
+        let shoulder = egui::Color32::from_rgba_unmultiplied(8, 4, 16, dark * 2 / 5);
+        push_ring(
+            &mut mesh,
+            focus,
+            radii,
+            &[
+                (0.5, egui::Color32::TRANSPARENT),
+                (0.78, shoulder),
+                (1.15, rim),
+            ],
+        );
+        // Boost flash: a thin, faint cyan rim right at the screen edge
+        // (only ever from boost), strongest on the onset flash.
+        let glow = (surge.flash * 110.0 + surge.level * 30.0).min(140.0) as u8;
+        if glow > 0 {
+            let cyan = egui::Color32::from_rgba_unmultiplied(70, 224, 255, glow);
+            push_ring(
+                &mut mesh,
+                focus,
+                radii,
+                &[(0.93, egui::Color32::TRANSPARENT), (1.12, cyan)],
+            );
         }
         // Tapered streaks: a sliver at the inner tip, widest at the outer end.
-        for streak in streaks {
+        for streak in streaks.as_slice() {
             let dir = egui::vec2(streak.angle.cos(), streak.angle.sin());
             let side = egui::vec2(-dir.y, dir.x) * (streak.width * scale * 0.5);
-            let a = focus + dir * (streak.inner * reach);
-            let b_end = focus + dir * (streak.outer * reach);
+            let p0 = focus + dir * (streak.inner * reach);
+            let p1 = focus + dir * (streak.outer * reach);
             let alpha = (streak.alpha * 255.0) as u8;
-            let tip = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha / 4);
+            let tip = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha / 5);
             let tail = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha);
             let base = mesh.vertices.len() as u32;
-            mesh.colored_vertex(a, tip);
-            mesh.colored_vertex(b_end + side, tail);
-            mesh.colored_vertex(b_end - side, tail);
+            mesh.colored_vertex(p0, tip);
+            mesh.colored_vertex(p1 + side, tail);
+            mesh.colored_vertex(p1 - side, tail);
             mesh.add_triangle(base, base + 1, base + 2);
         }
         painter.add(egui::Shape::mesh(mesh));
@@ -968,6 +981,33 @@ impl Game {
                 orientation: rot.into(),
             },
             fov_y: self.cam_config.fov + cam.fov_kick,
+        }
+    }
+}
+
+/// Elliptical band of triangles around `focus`: each stop is (radius as a
+/// fraction of `radii`, vertex color), inner to outer.
+fn push_ring(
+    mesh: &mut egui::Mesh,
+    focus: egui::Pos2,
+    radii: egui::Vec2,
+    stops: &[(f32, egui::Color32)],
+) {
+    const SEGMENTS: u32 = 48;
+    let base = mesh.vertices.len() as u32;
+    let n = stops.len() as u32;
+    for k in 0..SEGMENTS {
+        let a = k as f32 / SEGMENTS as f32 * consts::TAU;
+        let dir = egui::vec2(a.cos() * radii.x, a.sin() * radii.y);
+        for &(at, color) in stops {
+            mesh.colored_vertex(focus + dir * at, color);
+        }
+    }
+    for k in 0..SEGMENTS {
+        let (c0, c1) = (base + k * n, base + ((k + 1) % SEGMENTS) * n);
+        for s in 0..n - 1 {
+            mesh.add_triangle(c0 + s, c0 + s + 1, c1 + s + 1);
+            mesh.add_triangle(c0 + s, c1 + s + 1, c1 + s);
         }
     }
 }

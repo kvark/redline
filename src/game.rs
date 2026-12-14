@@ -87,6 +87,9 @@ pub struct Game {
     trail_ledger: edge_dust::Ledger,
     /// Fixed physics steps taken; gates edge-dust emission deterministically.
     step_index: u32,
+    speed_surge: speed_fx::Surge,
+    dust_bursts: Vec<(u32, glam::Vec3)>,
+    edge_bursts: Vec<(u32, glam::Vec3)>,
     decoration_lights: Vec<blade_engine::LightHandle>,
     smoke_frames_left: Option<u32>,
     /// Frame counter for the camera / vehicle state-trace journal.
@@ -323,6 +326,9 @@ impl Game {
             dust_ledger: edge_dust::Ledger::default(),
             trail_ledger: edge_dust::Ledger::new(edge_dust::TRAIL_POOL, edge_dust::TRAIL_LIFE_MAX),
             step_index: 0,
+            speed_surge: speed_fx::Surge::default(),
+            dust_bursts: Vec::new(),
+            edge_bursts: Vec::new(),
             decoration_lights: Vec::new(),
             smoke_frames_left: cli.smoke_frames,
             frame_index: 0,
@@ -505,6 +511,7 @@ impl Game {
             racer.observe(&self.engine, vehicle, dt);
         }
         let boost = self.vehicle.boost_intensity().max(self.launch_thrust());
+        self.speed_surge.step(boost, dt);
         let player = &self.feel_racers[0];
         if player.snapped {
             self.chase.cut();
@@ -806,7 +813,7 @@ impl Game {
     fn emit_dust(&mut self) {
         let craft =
             std::iter::once(&self.vehicle).chain(self.ai_drivers.iter().map(|d| &d.vehicle));
-        let mut bursts = Vec::new();
+        self.dust_bursts.clear();
         for (id, vehicle) in craft.enumerate() {
             if !edge_dust::trail_gate(self.step_index, id) {
                 continue;
@@ -822,11 +829,12 @@ impl Game {
                 let at = glam::Vec3::from(self.engine.get_object_position(wheel.object));
                 // Body +Z is forward; only the rear axle digs up a wake.
                 if (inverse * (at - pose.position)).z < 0.0 {
-                    bursts.push((want, at - up * (vehicle.wheel_radius() * 0.7)));
+                    self.dust_bursts
+                        .push((want, at - up * (vehicle.wheel_radius() * 0.7)));
                 }
             }
         }
-        for (want, at) in bursts {
+        for &(want, at) in &self.dust_bursts {
             let granted = self.trail_ledger.reserve(self.sim_time, want);
             if granted > 0 {
                 self.engine.particle_burst(self.dust, granted, at.into());
@@ -844,7 +852,7 @@ impl Game {
         let player_up = self.vehicle.pose(&self.engine).position.normalize_or_zero();
         let craft =
             std::iter::once(&self.vehicle).chain(self.ai_drivers.iter().map(|d| &d.vehicle));
-        let mut bursts = Vec::new();
+        self.edge_bursts.clear();
         for (id, vehicle) in craft.enumerate() {
             if !edge_dust::gate(self.step_index, id) {
                 continue;
@@ -860,9 +868,10 @@ impl Game {
             let back = pose.orientation * glam::Vec3::Z * forward_speed.signum();
             // Behind the craft, on the outside of the ribbon.
             let outward = query.side * query.lateral.signum() * 0.6;
-            bursts.push((want, pose.position - up * 0.35 - back * 1.1 + outward));
+            self.edge_bursts
+                .push((want, pose.position - up * 0.35 - back * 1.1 + outward));
         }
-        for (want, at) in bursts {
+        for &(want, at) in &self.edge_bursts {
             let granted = self.dust_ledger.reserve(self.sim_time, want);
             if granted > 0 {
                 self.engine
