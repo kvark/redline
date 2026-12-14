@@ -84,6 +84,7 @@ pub struct Game {
     /// Fixed-pool rust plumes from ribbon-edge running and scrubs.
     edge_dust: usize,
     dust_ledger: edge_dust::Ledger,
+    trail_ledger: edge_dust::Ledger,
     /// Fixed physics steps taken; gates edge-dust emission deterministically.
     step_index: u32,
     decoration_lights: Vec<blade_engine::LightHandle>,
@@ -198,15 +199,17 @@ impl Game {
             light_dir: planet::SUN_DIRECTION.into(),
             // Lambert is /π, so these are illuminance. The previous 4.2/0.07
             // pair left equatorial terrain at ~0.15 linear after Reinhard.
+            // Dusk: a warmer, lower sun and a dim violet fill so emissive
+            // nozzles, halos and lamp heads read against the ground.
             light_color: mint::Vector3 {
-                x: 12.0,
-                y: 9.2,
-                z: 6.5,
+                x: 11.0,
+                y: 7.0,
+                z: 4.2,
             },
             ambient_color: mint::Vector3 {
-                x: 0.46,
-                y: 0.32,
-                z: 0.24,
+                x: 0.42,
+                y: 0.31,
+                z: 0.40,
             },
             space_sky: true,
             // Blade #381 attaches `raster_shadow_fs` on wasm32/GLES so WebGL
@@ -250,29 +253,7 @@ impl Game {
             spawn_ai_drivers(&mut engine, &veh_config, &planet.track)
         };
 
-        let dust = engine.create_particle_system(
-            "dust",
-            &blade_particle::ParticleEffect {
-                capacity: 4096,
-                emitter: blade_particle::Emitter {
-                    rate: 0.0,
-                    burst_count: 24,
-                    shape: blade_particle::EmitterShape::Sphere { radius: 0.4 },
-                    cone_angle: 0.8,
-                },
-                particle: blade_particle::ParticleConfig {
-                    life: [0.4, 1.1],
-                    speed: [1.0, 4.0],
-                    scale: [0.08, 0.28],
-                    color: blade_particle::ColorConfig::Palette(vec![
-                        [180, 90, 50, 200],
-                        [140, 70, 40, 180],
-                        [210, 140, 90, 160],
-                    ]),
-                },
-            },
-        );
-
+        let dust = engine.create_particle_system("wheel-trail", &edge_dust::trail_effect());
         let edge_dust = engine.create_particle_system("edge-dust", &edge_dust::effect());
 
         log::info!(
@@ -340,6 +321,7 @@ impl Game {
             dust,
             edge_dust,
             dust_ledger: edge_dust::Ledger::default(),
+            trail_ledger: edge_dust::Ledger::new(edge_dust::TRAIL_POOL, edge_dust::TRAIL_LIFE_MAX),
             step_index: 0,
             decoration_lights: Vec::new(),
             smoke_frames_left: cli.smoke_frames,
@@ -680,8 +662,8 @@ impl Game {
             self.race_results = None;
             self.open_menu();
         }
-        self.emit_dust(&pose, dt);
         self.emit_edge_dust();
+        self.emit_dust();
         self.listen(drive_locked);
         if !drive_locked {
             self.record_sample(&pose, linear, angular, forward_speed, lateral_speed);
@@ -819,28 +801,40 @@ impl Game {
         }
     }
 
-    fn emit_dust(&mut self, pose: &Isometry, dt: f32) {
-        let (lin, _) = self.engine.get_velocity(self.vehicle.body_handle);
-        let vel = glam::Vec3::from(lin);
-        let speed = vel.length();
-        if speed < 4.0 {
-            return;
+    /// Regolith wakes behind every craft's rear wheels, capped by a ledger
+    /// and gated on the fixed-step counter (no RNG, sim state untouched).
+    fn emit_dust(&mut self) {
+        let craft =
+            std::iter::once(&self.vehicle).chain(self.ai_drivers.iter().map(|d| &d.vehicle));
+        let mut bursts = Vec::new();
+        for (id, vehicle) in craft.enumerate() {
+            if !edge_dust::trail_gate(self.step_index, id) {
+                continue;
+            }
+            let (pose, linear, _, _, lateral_speed) = vehicle.motion(&self.engine);
+            let want = edge_dust::trail(linear.length(), lateral_speed);
+            if want == 0 {
+                continue;
+            }
+            let up = pose.position.normalize_or_zero();
+            let inverse = pose.orientation.inverse();
+            for wheel in vehicle.wheels.iter() {
+                let at = glam::Vec3::from(self.engine.get_object_position(wheel.object));
+                // Body +Z is forward; only the rear axle digs up a wake.
+                if (inverse * (at - pose.position)).z < 0.0 {
+                    bursts.push((want, at - up * (vehicle.wheel_radius() * 0.7)));
+                }
+            }
         }
-        if hash_frame(dt, pose.position) > (speed * 0.045).clamp(0.1, 0.85) {
-            return;
+        for (want, at) in bursts {
+            let granted = self.trail_ledger.reserve(self.sim_time, want);
+            if granted > 0 {
+                self.engine.particle_burst(self.dust, granted, at.into());
+            }
         }
-        let up = pose.position.normalize_or_zero();
-        let spray = (up * 0.4 - vel.normalize_or_zero() * 0.75).normalize_or_zero();
+        let up = self.vehicle.pose(&self.engine).position.normalize_or_zero();
         if let Some(system) = self.engine.particle_system_mut(self.dust) {
-            system.axis = [spray.x, spray.y, spray.z];
-        }
-        let radius = self.vehicle.wheel_radius();
-        let count = if speed > 16.0 { 5 } else { 3 };
-        for wheel in self.vehicle.wheels.iter() {
-            let pos = glam::Vec3::from(self.engine.get_object_position(wheel.object));
-            let contact = pos - up * radius;
-            self.engine
-                .particle_burst(self.dust, count, [contact.x, contact.y, contact.z]);
+            system.axis = up.into();
         }
     }
 
@@ -1963,11 +1957,6 @@ pub(crate) fn hash_u32(x: u32) -> u32 {
     x = (x ^ (x >> 16)).wrapping_mul(0x7FEB_352D);
     x = (x ^ (x >> 15)).wrapping_mul(0x846C_A68B);
     x ^ (x >> 16)
-}
-
-fn hash_frame(dt: f32, p: glam::Vec3) -> f32 {
-    let bits = dt.to_bits() ^ p.x.to_bits() ^ p.z.to_bits();
-    (hash_u32(bits) >> 8) as f32 / 16_777_215.0
 }
 
 include!("game_ui.inc.rs");

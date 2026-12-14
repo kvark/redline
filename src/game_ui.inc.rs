@@ -184,7 +184,8 @@ impl Game {
                     log::info!("{}", self.race_stats_summary());
                     log::info!("{}", self.launch_summary());
                     log::info!("{}", self.frame_summary());
-                    log::info!("{}", self.dust_ledger.summary());
+                    log::info!("{}", self.dust_ledger.summary("Edge dust"));
+                    log::info!("{}", self.trail_ledger.summary("Wheel trail"));
                     log::info!("{}", self.audio_cues.summary());
                     if let Some(session) = self.ghost.as_ref() {
                         log::info!("{}", session.summary());
@@ -331,19 +332,40 @@ impl Game {
         // Focus a little above center: the chase camera looks over the craft.
         let focus = egui::pos2(rect.center().x, rect.top() + rect.height() * 0.46);
         let reach = (rect.width().powi(2) + rect.height().powi(2)).sqrt() * 0.5;
+        let scale = rect.height() / 720.0;
+        let [r, g, b] = speed_fx::line_color(boost);
+        let mut mesh = egui::Mesh::default();
+        // Tunnel vignette: clear inside, dusk-dark toward the corners.
+        let dark = (speed_fx::vignette(intensity) * 255.0) as u8;
+        let edge = egui::Color32::from_rgba_unmultiplied(8, 4, 16, dark);
+        const RING: u32 = 32;
+        for k in 0..RING {
+            let a = k as f32 / RING as f32 * consts::TAU;
+            let dir = egui::vec2(a.cos(), a.sin());
+            mesh.colored_vertex(focus + dir * (reach * 0.55), egui::Color32::TRANSPARENT);
+            mesh.colored_vertex(focus + dir * (reach * 1.05), edge);
+        }
+        for k in 0..RING {
+            let (i0, i1) = (2 * k, 2 * ((k + 1) % RING));
+            mesh.add_triangle(i0, i0 + 1, i1 + 1);
+            mesh.add_triangle(i0, i1 + 1, i1);
+        }
+        // Tapered streaks: a sliver at the inner tip, widest at the outer end.
         for streak in streaks {
             let dir = egui::vec2(streak.angle.cos(), streak.angle.sin());
+            let side = egui::vec2(-dir.y, dir.x) * (streak.width * scale * 0.5);
             let a = focus + dir * (streak.inner * reach);
-            let b = focus + dir * (streak.outer * reach);
+            let b_end = focus + dir * (streak.outer * reach);
             let alpha = (streak.alpha * 255.0) as u8;
-            painter.line_segment(
-                [a, b],
-                egui::Stroke::new(
-                    1.0 + 1.5 * intensity,
-                    egui::Color32::from_rgba_unmultiplied(190, 240, 255, alpha),
-                ),
-            );
+            let tip = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha / 4);
+            let tail = egui::Color32::from_rgba_unmultiplied(r, g, b, alpha);
+            let base = mesh.vertices.len() as u32;
+            mesh.colored_vertex(a, tip);
+            mesh.colored_vertex(b_end + side, tail);
+            mesh.colored_vertex(b_end - side, tail);
+            mesh.add_triangle(base, base + 1, base + 2);
         }
+        painter.add(egui::Shape::mesh(mesh));
     }
 
     fn populate_boost_indicator(&self, ui: &egui::Ui) {

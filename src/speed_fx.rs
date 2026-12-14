@@ -36,9 +36,29 @@ pub fn ease_kick(current: f32, target: f32, dt: f32) -> f32 {
     current + (target - current) * t
 }
 
-/// Speed-line strength in [0, 1]: faint at pace, full while boosting.
+/// Speed (m/s) where speed lines start; they are full strength at `LINES_FULL`.
+pub const LINES_START: f32 = 17.0;
+pub const LINES_FULL: f32 = 32.0;
+
+/// Speed-line strength in [0, 1]: off below `LINES_START`, building with
+/// pace, and full while boosting.
 pub fn line_intensity(speed: f32, boost: f32) -> f32 {
-    (0.35 * speed_share(speed) + boost.clamp(0.0, 1.0)).clamp(0.0, 1.0)
+    let pace = ((speed - LINES_START) / (LINES_FULL - LINES_START)).clamp(0.0, 1.0);
+    (0.6 * pace * pace.sqrt() + boost.clamp(0.0, 1.0)).clamp(0.0, 1.0)
+}
+
+/// Streak color (sRGB): dusk-warm white at pace; only boost tints it cyan,
+/// keeping cyan reserved for boost/go.
+pub fn line_color(boost: f32) -> [u8; 3] {
+    let warm = [255.0, 238.0, 222.0];
+    let cyan = [110.0, 228.0, 255.0];
+    let b = boost.clamp(0.0, 1.0);
+    std::array::from_fn(|i| (warm[i] + (cyan[i] - warm[i]) * b).round() as u8)
+}
+
+/// Edge darkening (alpha in [0, 1]) that narrows the view at speed.
+pub fn vignette(intensity: f32) -> f32 {
+    0.38 * intensity.clamp(0.0, 1.0)
 }
 
 /// One radial streak in normalized screen space: `angle` around the focus,
@@ -49,9 +69,11 @@ pub struct Streak {
     pub inner: f32,
     pub outer: f32,
     pub alpha: f32,
+    /// Width (px at 720p) at the outer end; streaks taper to a point inward.
+    pub width: f32,
 }
 
-pub const MAX_STREAKS: usize = 48;
+pub const MAX_STREAKS: usize = 72;
 
 /// Streaks for this frame. `phase` is a monotonically increasing time (s);
 /// each streak flies outward and respawns, so the field animates cheaply.
@@ -60,7 +82,7 @@ pub fn streaks(intensity: f32, phase: f32) -> Vec<Streak> {
     if intensity < 0.02 {
         return Vec::new();
     }
-    let count = (10.0 + (MAX_STREAKS as f32 - 10.0) * intensity) as usize;
+    let count = (14.0 + (MAX_STREAKS as f32 - 14.0) * intensity) as usize;
     (0..count.min(MAX_STREAKS))
         .map(|i| {
             let h = hash(i as u32);
@@ -68,15 +90,18 @@ pub fn streaks(intensity: f32, phase: f32) -> Vec<Streak> {
             let speed = 1.4 + ((h >> 16) & 0xFF) as f32 / 255.0 * 1.6;
             let offset = ((h >> 24) & 0xFF) as f32 / 255.0;
             let life = (phase * speed + offset).fract();
-            // Keep the middle of the screen (the craft) clean.
-            let inner = 0.45 + 0.5 * life;
-            let length = 0.06 + 0.22 * intensity;
+            // Keep the middle of the screen (the craft) clean; streaks
+            // accelerate outward and stretch as they go.
+            let inner = 0.42 + 0.55 * life * life;
+            let length = (0.08 + 0.3 * intensity) * (0.5 + life);
             let fade = (1.0 - life) * life * 4.0;
+            let thick = ((h >> 8) & 0xFF) as f32 / 255.0;
             Streak {
                 angle,
                 inner,
                 outer: inner + length,
-                alpha: (0.55 * intensity * fade).clamp(0.0, 1.0),
+                alpha: (0.6 * intensity * fade).clamp(0.0, 1.0),
+                width: (1.2 + 3.5 * thick * thick) * (0.6 + 0.8 * intensity),
             }
         })
         .collect()
@@ -123,9 +148,22 @@ mod tests {
         assert!(boost.len() > calm.len());
         assert!(boost.len() <= MAX_STREAKS);
         for s in boost.iter() {
-            assert!(s.inner >= 0.45 && s.outer > s.inner);
+            assert!(s.inner >= 0.42 && s.outer > s.inner);
             assert!((0.0..=1.0).contains(&s.alpha));
         }
         assert!(line_intensity(30.0, 0.0) < line_intensity(30.0, 0.8));
+        assert!(boost.iter().all(|s| s.width > 0.0));
+    }
+
+    #[test]
+    fn lines_wait_for_pace_and_only_boost_is_cyan() {
+        assert_eq!(line_intensity(LINES_START - 1.0, 0.0), 0.0);
+        assert!(line_intensity(LINES_FULL, 0.0) > 0.5);
+        assert_eq!(line_intensity(0.0, 1.0), 1.0);
+        let [r, _, b] = line_color(0.0);
+        assert!(r > b, "pace lines stay warm white");
+        let [r, g, b] = line_color(1.0);
+        assert!(b > r && g > r, "boost lines go cyan");
+        assert!(vignette(1.0) > vignette(0.2) && vignette(0.0) == 0.0);
     }
 }
