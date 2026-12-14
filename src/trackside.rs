@@ -36,7 +36,7 @@ const STAND_SIDE: f32 = 1.0;
 const SEAT_PITCH: f32 = 0.55;
 /// Canyon wall face past the ribbon edge, and samples per wall section.
 pub const WALL_GAP: f32 = 7.0;
-const WALL_SPAN: usize = 32;
+const WALL_SPAN: usize = 24;
 /// Samples per wall slab: long faces keep the vertex count down.
 const WALL_STEP: usize = 2;
 
@@ -559,7 +559,7 @@ fn canyon(kit: &mut Kit, track: &[planet::TrackSample], center: usize, edge: f32
             for layer in 0..3 {
                 let r = hash(i / WALL_STEP * 13 + layer * 5 + (side > 0.0) as usize);
                 let sunk = if layer == 0 { SINK + 2.0 } else { 0.0 };
-                let rise = (4.0 + 2.5 * r) * ramp + sunk;
+                let rise = (2.6 + 1.6 * r) * ramp + sunk;
                 let back = layer as f32 * 1.4;
                 let paint = if layer % 2 == 0 { Paint::Rock } else { Paint::Ochre };
                 seg.mass(kit, paint, (-back - 3.0, 3.0), (y, y + rise), 0);
@@ -579,8 +579,8 @@ fn canyon(kit: &mut Kit, track: &[planet::TrackSample], center: usize, edge: f32
     // Mesa: a wide butte behind the right-hand wall, mid-section.
     let i = (center + n - 2 * WALL_STEP) % n;
     let seg = Seg::span(track, i, 2 * WALL_STEP, -(edge + WALL_GAP + 9.0), ground);
-    seg.mass(kit, Paint::Rock, (-9.0, 9.0), (-SINK - 2.0, 20.0), 0);
-    seg.mass(kit, Paint::Ochre, (-9.0, 9.3), (20.0, 22.0), 0);
+    seg.mass(kit, Paint::Rock, (-8.0, 8.0), (-SINK - 2.0, 16.0), 0);
+    seg.mass(kit, Paint::Ochre, (-8.0, 8.3), (16.0, 18.0), 0);
 }
 
 fn gantry(
