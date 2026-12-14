@@ -67,10 +67,9 @@ pub enum Paint {
 
 #[rustfmt::skip]
 const PAINTS: [Paint; 14] = [
-    // Big occluders first: they draw first and early-z rejects what they hide.
-    Paint::Concrete, Paint::Rock, Paint::Ochre,
     Paint::Frame, Paint::White, Paint::Amber, Paint::Lamp, Paint::Magenta,
     Paint::Team(0), Paint::Team(1), Paint::Team(2), Paint::Team(3),
+    Paint::Concrete, Paint::Rock, Paint::Ochre,
     Paint::Crowd(0), Paint::Crowd(1),
 ];
 

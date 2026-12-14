@@ -1746,32 +1746,6 @@ fn populate_world(
         additional_mass: None,
     };
     let objects_started = time::Instant::now();
-    // Scenery goes in before the terrain: objects draw in insertion order, so
-    // the big walls and stands fill the depth buffer first and early-z then
-    // rejects the terrain pixels they hide.
-    if let Some(model) = trackside::write_model(
-        &generated,
-        &planet.track,
-        planet.track_width,
-        planet_cfg,
-        config::Race::default().checkpoint_count,
-    ) {
-        let kit = blade_engine::config::Object {
-            name: "trackside".to_string(),
-            visuals: vec![blade_engine::config::Visual {
-                model: relative_model(assets, &model),
-                ..Default::default()
-            }],
-            // Scenery only: no colliders, so the physics trace is untouched.
-            colliders: Vec::new(),
-            additional_mass: None,
-        };
-        world_handles.push(engine.add_object(
-            &kit,
-            blade_engine::Transform::default(),
-            blade_engine::DynamicInput::Empty,
-        ));
-    }
     world_handles.push(engine.add_object(
         &planet_object,
         blade_engine::Transform::default(),
@@ -1862,6 +1836,29 @@ fn populate_world(
         };
         world_handles.push(engine.add_object(
             &pylons,
+            blade_engine::Transform::default(),
+            blade_engine::DynamicInput::Empty,
+        ));
+    }
+    if let Some(model) = trackside::write_model(
+        &generated,
+        &planet.track,
+        planet.track_width,
+        planet_cfg,
+        race_cfg.checkpoint_count,
+    ) {
+        let kit = blade_engine::config::Object {
+            name: "trackside".to_string(),
+            visuals: vec![blade_engine::config::Visual {
+                model: relative_model(assets, &model),
+                ..Default::default()
+            }],
+            // Scenery only: no colliders, so the physics trace is untouched.
+            colliders: Vec::new(),
+            additional_mass: None,
+        };
+        world_handles.push(engine.add_object(
+            &kit,
             blade_engine::Transform::default(),
             blade_engine::DynamicInput::Empty,
         ));
