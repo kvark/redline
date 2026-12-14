@@ -353,7 +353,7 @@ impl Game {
         );
         // Boost flash: a thin, faint cyan rim right at the screen edge
         // (only ever from boost), strongest on the onset flash.
-        let glow = (surge.flash * 110.0 + surge.level * 30.0).min(140.0) as u8;
+        let glow = (surge.flash * 150.0 + surge.level * 45.0).min(185.0) as u8;
         if glow > 0 {
             let cyan = egui::Color32::from_rgba_unmultiplied(70, 224, 255, glow);
             push_ring(

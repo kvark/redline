@@ -566,11 +566,11 @@ const STRATA: [[u8; 3]; 6] = [
     [218, 148, 88],
     [230, 172, 110],
 ];
-/// Night-side ribbon albedo (linear): a lighter, still warm hardpan so the
+/// Night-side ribbon albedo (linear): a modestly lighter, rust-saturated hardpan so the
 /// racing line separates from the rust terrain where only the ambient fill
 /// lights the ground. The sunlit ribbon keeps the stock color, so daytime
 /// matches exactly.
-const NIGHT_RIBBON: [f32; 3] = [0.68, 0.42, 0.26];
+const NIGHT_RIBBON: [f32; 3] = [0.52, 0.23, 0.125];
 /// Sun dot product of a face normal: fully night below `NIGHT_FULL`, fully
 /// day above `NIGHT_NONE`; the band between blends the two ribbon colors.
 const NIGHT_FULL: f32 = -0.22;
