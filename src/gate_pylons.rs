@@ -62,6 +62,32 @@ impl Boxes {
         }
     }
 
+    /// Single quad centred at `center`, spanned by `u * ±hu` and `v * ±hv`,
+    /// facing along `normal`.
+    pub(crate) fn quad(
+        &mut self,
+        center: glam::Vec3,
+        u: glam::Vec3,
+        v: glam::Vec3,
+        normal: glam::Vec3,
+        hu: f32,
+        hv: f32,
+    ) {
+        let base = self.positions.len() as u32;
+        for (a, b) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            self.positions
+                .push((center + u * (a * hu) + v * (b * hv)).into());
+            self.normals.push(normal.into());
+        }
+        if u.cross(v).dot(normal) > 0.0 {
+            self.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        } else {
+            self.indices
+                .extend_from_slice(&[base, base + 2, base + 1, base, base + 3, base + 2]);
+        }
+    }
+
     pub(crate) fn finish(
         self,
         name: &str,

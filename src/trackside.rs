@@ -58,22 +58,16 @@ pub enum Paint {
 }
 
 #[rustfmt::skip]
-const PAINTS: [Paint; 17] = [
+const PAINTS: [Paint; 14] = [
     Paint::Frame, Paint::White, Paint::Amber, Paint::Lamp, Paint::Magenta,
     Paint::Team(0), Paint::Team(1), Paint::Team(2), Paint::Team(3),
     Paint::Concrete, Paint::Rock, Paint::Ochre,
-    Paint::Crowd(0), Paint::Crowd(1), Paint::Crowd(2), Paint::Crowd(3),
-    Paint::Crowd(4),
+    Paint::Crowd(0), Paint::Crowd(1),
 ];
 
 /// sRGB spectator tones: dark and desaturated, warmed toward the dusk light.
-const CROWD: [[u8; 3]; 5] = [
-    [62, 50, 52],
-    [104, 80, 76],
-    [132, 106, 92],
-    [84, 68, 76],
-    [160, 132, 112],
-];
+/// sRGB spectator tones: muted dusk browns, lighter than the concrete tiers.
+const CROWD: [[u8; 3]; 2] = [[118, 92, 86], [166, 136, 116]];
 
 /// Linear base colour and emissive of each paint.
 pub fn look(paint: Paint) -> ([f32; 3], [f32; 3]) {
@@ -201,6 +195,20 @@ impl Kit {
         for k in 0..8 {
             self.stroke(paint, board, at(k), at(k + 1), r * 0.28);
         }
+    }
+
+    /// Quad on a segment's track-facing plane at across `x`, `y0..y1` up,
+    /// spanning the full segment length.
+    fn face(&mut self, paint: Paint, seg: &Seg, x: f32, y0: f32, y1: f32) {
+        let [across, up, along] = seg.axes;
+        self.paint(paint).quad(
+            seg.at(x, (y0 + y1) * 0.5, 0.0),
+            along,
+            up,
+            across,
+            seg.half_len * 1.02,
+            (y1 - y0) * 0.5,
+        );
     }
 
     pub fn finish(self) -> Vec<glb::MeshData> {
@@ -468,12 +476,12 @@ fn grandstand(kit: &mut Kit, track: &[planet::TrackSample], start: usize, edge: 
                 }
                 let z = -seg.half_len + (s as f32 + 0.5) * pitch;
                 let tone = Paint::Crowd((hash(key + 2) * CROWD.len() as f32) as usize);
-                let tall = 0.42 + 0.16 * hash(key + 3);
-                let wide = 0.09 + 0.03 * hash(key + 4);
+                let tall = 0.56 + 0.18 * hash(key + 3);
+                let wide = 0.13 + 0.04 * hash(key + 4);
                 // Stand near the front lip of the tier, jittered back.
                 let fx = -(t as f32) * TIER_DEPTH - 0.3 - 0.35 * hash(key + 5);
                 let body = seg.at(fx, top + tall * 0.5, z);
-                kit.block(tone, body, seg.axes, Vec3::new(0.11, tall * 0.5, wide));
+                kit.block(tone, body, seg.axes, Vec3::new(0.13, tall * 0.5, wide));
             }
         }
         seg.slab(kit, Paint::Concrete, -depth - 0.1, 0.1, -SINK, roof);
@@ -510,17 +518,17 @@ fn canyon(kit: &mut Kit, track: &[planet::TrackSample], center: usize, edge: f32
                 let back = layer as f32 * 1.4;
                 let paint = if layer % 2 == 0 { Paint::Rock } else { Paint::Ochre };
                 seg.slab(kit, paint, -back - 3.0, 3.0, y, y + rise);
-                // Dark shadow strata across the face, two per layer.
+                // Dark shadow strata: thin quads on the visible face only.
                 for b in 1..3 {
                     let by = y + rise * b as f32 / 3.0 + (r - 0.5) * 0.6;
                     if by > 0.3 {
-                        seg.slab(kit, Paint::Frame, -back + 0.05, 0.05, by - 0.22, by + 0.22);
+                        kit.face(Paint::Frame, &seg, -back + 0.06, by - 0.26, by + 0.26);
                     }
                 }
                 y += rise;
             }
             // Lighter rim along the top edge, catching the dusk light.
-            seg.slab(kit, Paint::Ochre, -2.8 + 0.1, 0.45, y - 0.3, y + 0.2);
+            kit.face(Paint::White, &seg, -2.8 + 0.06, y - 0.55, y + 0.05);
         }
     }
     // Mesa: a wide butte behind the right-hand wall, mid-section.
