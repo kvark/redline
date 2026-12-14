@@ -18,11 +18,13 @@ const DEIMOS_RADIUS: f32 = SUN_CORE * 0.15;
 pub const PHOBOS_DIR: glam::Vec3 = glam::Vec3::new(0.844, 0.03, -0.535);
 pub const DEIMOS_DIR: glam::Vec3 = glam::Vec3::new(0.643, 0.503, -0.577);
 
-/// Sky stops as on-screen sRGB: dusky rust away from the sun, bold
-/// butterscotch across the dome, pale gold around the sun (Red Canyon).
-const FAR: glam::Vec3 = glam::Vec3::new(136.0, 68.0, 32.0);
-const MID: glam::Vec3 = glam::Vec3::new(188.0, 118.0, 40.0);
-const NEAR: glam::Vec3 = glam::Vec3::new(188.0, 146.0, 66.0);
+/// Dusk sky stops as on-screen sRGB: deep indigo away from the sun, a plum
+/// band, rose-rust afterglow, and hot gold around the low sun (BeamNG dusk,
+/// Redout canyon). Kept clear of the cyan/amber signal hues.
+const FAR: glam::Vec3 = glam::Vec3::new(44.0, 32.0, 88.0);
+const MID: glam::Vec3 = glam::Vec3::new(110.0, 54.0, 112.0);
+const GLOW: glam::Vec3 = glam::Vec3::new(176.0, 78.0, 70.0);
+const NEAR: glam::Vec3 = glam::Vec3::new(188.0, 128.0, 76.0);
 
 /// Blade's raster sky shows an `Rgba8Unorm` env texel `v` (linear) as
 /// `srgb(v / (v + 1))`, a fixed Reinhard, so the brightest texel only reaches
@@ -108,19 +110,21 @@ pub fn sky(width: u32, height: u32) -> Vec<[u8; 4]> {
         for x in 0..width {
             let dir = texel_dir(x, y, width, height);
             let t = (dir.dot(sun) + 1.0) * 0.5;
-            // A wide butterscotch band: the mid stop arrives early.
-            let mut color = if t < 0.6 {
-                FAR.lerp(MID, (t / 0.6).powf(0.9))
+            // Indigo holds most of the dome; the afterglow hugs the sun.
+            let mut color = if t < 0.45 {
+                FAR.lerp(MID, (t / 0.45).powf(1.3))
+            } else if t < 0.78 {
+                MID.lerp(GLOW, (t - 0.45) / 0.33)
             } else {
-                MID.lerp(NEAR, ((t - 0.6) / 0.4).powf(0.8))
+                GLOW.lerp(NEAR, ((t - 0.78) / 0.22).powf(0.8))
             };
             // Fine suspended-dust grain keeps the dome from banding.
             let grain = (crate::game::hash_u32(x ^ y.wrapping_mul(width)) & 7) as f32 - 3.5;
             color += glam::Vec3::splat(grain * 0.8);
             // Only the brightest stars cut through, on the darkest side.
             let h = crate::game::hash_u32(x.wrapping_mul(9_781) ^ y.wrapping_mul(6_271));
-            if t < 0.3 && h.is_multiple_of(2_400) {
-                color += glam::Vec3::splat(90.0 * (1.0 - t / 0.3));
+            if t < 0.35 && h.is_multiple_of(1_600) {
+                color += glam::Vec3::splat(110.0 * (1.0 - t / 0.35));
             }
             let angle = dir.dot(sun).clamp(-1.0, 1.0).acos();
             if angle < SUN_GLOW {
@@ -159,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn dome_is_butterscotch_near_sun_and_dark_away() {
+    fn dusk_is_warm_near_sun_and_indigo_away() {
         let (w, h) = (512, 256);
         let sky = sky(w, h);
         assert_eq!(sky.len(), (w * h) as usize);
@@ -172,13 +176,17 @@ mod tests {
             "warm butterscotch {near:?}"
         );
         assert!(far[0] < near[0] / 2, "anti-sun stays dusky {far:?}");
+        assert!(
+            far[2] > far[0] && far[2] > far[1],
+            "anti-sun is indigo {far:?}"
+        );
     }
 
     #[test]
     fn stops_land_on_screen_as_baked() {
         // Every stop sits inside the sky pass's displayable range, so the
         // inverse bake round-trips to within a byte of its sRGB target.
-        for stop in [FAR, MID, NEAR] {
+        for stop in [FAR, MID, GLOW, NEAR] {
             let t = texel(stop);
             let back = shown(glam::Vec3::new(t[0] as f32, t[1] as f32, t[2] as f32));
             assert!((back - stop).abs().max_element() < 2.0, "{stop} -> {back}");

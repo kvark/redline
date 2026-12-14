@@ -7,9 +7,10 @@ use std::{
 use crate::{config, glb};
 
 const GOLDEN_ANGLE: f32 = 2.399_963_2;
-// Lon 0 of the lap is +Z. A polar sun left the equatorial track in dusk;
-// this heading is high over the start line with enough Y for shadows.
-pub const SUN_DIRECTION: glam::Vec3 = glam::Vec3::new(0.32, 0.38, 0.87);
+// Lon 0 of the lap is +Z. Dusk: tilted toward the pole so the sun hangs at
+// ~33 degrees over the start line (long shadows, warm grazing light) and the
+// far side of the lap sinks only ~37 degrees under the horizon, not ~68.
+pub const SUN_DIRECTION: glam::Vec3 = glam::Vec3::new(0.24, 0.80, 0.55);
 
 #[derive(Clone, Copy)]
 pub struct TrackSample {

@@ -2,6 +2,9 @@
 //! The GPU pool is fixed (`POOL`) and a CPU ledger refuses bursts that would
 //! overflow it, so the particle count is hard capped regardless of traffic.
 //! Emission is gated on the fixed-step counter, never on wall clock or RNG.
+//!
+//! The same ledger also caps the regolith trails every craft drags behind
+//! its rear wheels (`trail_effect` / `trail`).
 
 use std::collections::VecDeque;
 
@@ -56,9 +59,58 @@ pub fn gate(step: u32, id: usize) -> bool {
     (step + id as u32).is_multiple_of(STEP_GATE)
 }
 
-/// CPU ledger of live particles: bursts expire `LIFE_MAX` after emission.
-#[derive(Default)]
+/// Particles the wheel-trail system can ever hold (all craft together).
+pub const TRAIL_POOL: u32 = 1536;
+/// Upper trail particle lifetime (s).
+pub const TRAIL_LIFE_MAX: f32 = 1.8;
+/// Trails emit on one fixed step in this many per craft.
+const TRAIL_GATE: u32 = 2;
+
+/// Low, wide regolith haze: slow puffs that hang in the air so a craft at
+/// pace drags a long tan-rust wake. Muted alpha so four cars do not fog out.
+pub fn trail_effect() -> blade_particle::ParticleEffect {
+    blade_particle::ParticleEffect {
+        capacity: TRAIL_POOL,
+        emitter: blade_particle::Emitter {
+            rate: 0.0,
+            burst_count: 0,
+            shape: blade_particle::EmitterShape::Sphere { radius: 0.25 },
+            cone_angle: 0.9,
+        },
+        particle: blade_particle::ParticleConfig {
+            life: [0.8, TRAIL_LIFE_MAX],
+            speed: [0.3, 1.6],
+            scale: [0.16, 0.5],
+            color: blade_particle::ColorConfig::Palette(vec![
+                [150, 86, 56, 120],
+                [176, 112, 76, 100],
+                [124, 70, 48, 130],
+                [196, 142, 104, 80],
+            ]),
+        },
+    }
+}
+
+/// Trail particles per rear wheel this step: rises with speed, and wheel
+/// slip (lateral scrub as a share of pace) thickens it into a plume.
+pub fn trail(speed: f32, lateral_speed: f32) -> u32 {
+    if speed < 6.0 {
+        return 0;
+    }
+    let pace = ((speed - 6.0) / 22.0).clamp(0.0, 1.0);
+    let slip = ((lateral_speed.abs() / speed.max(1.0) - 0.04) / 0.2).clamp(0.0, 1.0);
+    (pace * (1.0 + 2.0 * slip) + 0.25).floor() as u32
+}
+
+/// Whether craft `id` may lay trail on fixed step `step`.
+pub fn trail_gate(step: u32, id: usize) -> bool {
+    (step + id as u32).is_multiple_of(TRAIL_GATE)
+}
+
+/// CPU ledger of live particles: bursts expire `life` after emission.
 pub struct Ledger {
+    pool: u32,
+    life: f32,
     live: VecDeque<(f32, u32)>,
     total: u32,
     peak: u32,
@@ -66,8 +118,26 @@ pub struct Ledger {
     refused: u64,
 }
 
+impl Default for Ledger {
+    fn default() -> Self {
+        Self::new(POOL, LIFE_MAX)
+    }
+}
+
 impl Ledger {
-    /// Grant up to `want` particles at sim time `now` without exceeding `POOL`.
+    pub fn new(pool: u32, life: f32) -> Self {
+        Self {
+            pool,
+            life,
+            live: VecDeque::new(),
+            total: 0,
+            peak: 0,
+            emitted: 0,
+            refused: 0,
+        }
+    }
+
+    /// Grant up to `want` particles at sim time `now` without exceeding the pool.
     pub fn reserve(&mut self, now: f32, want: u32) -> u32 {
         while let Some(&(expiry, count)) = self.live.front() {
             if expiry > now {
@@ -76,12 +146,12 @@ impl Ledger {
             self.total -= count;
             self.live.pop_front();
         }
-        let granted = want.min(POOL - self.total);
+        let granted = want.min(self.pool - self.total);
         self.refused += u64::from(want - granted);
         if granted > 0 {
             self.total += granted;
             self.emitted += u64::from(granted);
-            self.live.push_back((now + LIFE_MAX, granted));
+            self.live.push_back((now + self.life, granted));
             self.peak = self.peak.max(self.total);
         }
         granted
@@ -92,10 +162,10 @@ impl Ledger {
         self.total
     }
 
-    pub fn summary(&self) -> String {
+    pub fn summary(&self, name: &str) -> String {
         format!(
-            "Edge dust: peak_live={} pool={} emitted={} refused={}",
-            self.peak, POOL, self.emitted, self.refused
+            "{name}: peak_live={} pool={} emitted={} refused={}",
+            self.peak, self.pool, self.emitted, self.refused
         )
     }
 }
@@ -118,6 +188,26 @@ mod tests {
         let fires = (0..30).filter(|&s| gate(s, 0)).count();
         assert_eq!(fires, 10);
         assert!((0..3).any(|s| gate(s, 1) && !gate(s, 0)));
+    }
+
+    #[test]
+    fn trail_grows_with_speed_and_slip() {
+        assert_eq!(trail(4.0, 3.0), 0, "parked craft stay clean");
+        assert!(trail(30.0, 0.0) >= 1, "pace drags a wake");
+        assert!(trail(30.0, 6.0) > trail(30.0, 0.0), "slip thickens it");
+        assert!(trail(12.0, 0.0) <= trail(30.0, 0.0));
+        assert!(trail(40.0, 40.0) <= 3);
+        assert_eq!((0..10).filter(|&s| trail_gate(s, 1)).count(), 5);
+    }
+
+    #[test]
+    fn trail_ledger_caps_at_its_own_pool() {
+        let mut ledger = Ledger::new(TRAIL_POOL, TRAIL_LIFE_MAX);
+        for i in 0..2_000 {
+            ledger.reserve(i as f32 * 0.001, 12);
+            assert!(ledger.live() <= TRAIL_POOL);
+        }
+        assert_eq!(ledger.peak, TRAIL_POOL);
     }
 
     #[test]
