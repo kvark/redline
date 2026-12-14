@@ -257,10 +257,58 @@ pub fn write_glb(path: &Path, meshes: &[MeshData]) -> io::Result<()> {
     }
 }
 
+/// Writes `meshes` unless `path` already holds the same bytes, so an
+/// unchanged file keeps its mtime and Blade's asset cache stays warm.
+/// Returns whether it wrote.
+pub fn write_glb_if_changed(path: &Path, meshes: &[MeshData]) -> io::Result<bool> {
+    let out = encode_glb(meshes)?;
+    #[cfg(target_arch = "wasm32")]
+    let old = blade_engine::vfs::read(path);
+    #[cfg(not(target_arch = "wasm32"))]
+    let old = fs::read(path).ok();
+    if old.as_deref() == Some(&out[..]) {
+        return Ok(false);
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        blade_engine::vfs::mount(path, out);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, out)?;
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{GLB_MAGIC, MeshData, write_glb};
+    use super::{GLB_MAGIC, MeshData, write_glb, write_glb_if_changed};
     use std::fs;
+    #[test]
+    fn skips_unchanged_writes() {
+        let dir = std::env::temp_dir().join("redline-glb-skip-test");
+        let path = dir.join("same.glb");
+        let _ = fs::remove_file(&path);
+        let mesh = MeshData {
+            name: "tri".into(),
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            tex_coords: vec![[0.0, 0.0]; 3],
+            indices: vec![0, 1, 2],
+            base_color: [1.0; 4],
+            metallic: 0.0,
+            roughness: 1.0,
+            emissive: [0.0; 3],
+        };
+        assert!(write_glb_if_changed(&path, std::slice::from_ref(&mesh)).unwrap());
+        assert!(!write_glb_if_changed(&path, std::slice::from_ref(&mesh)).unwrap());
+        let mut moved = mesh;
+        moved.positions[2] = [0.0, 2.0, 0.0];
+        assert!(write_glb_if_changed(&path, &[moved]).unwrap());
+    }
 
     #[test]
     fn writes_triangle_glb() {

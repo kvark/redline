@@ -33,6 +33,10 @@ pub struct Stance {
     pub wheel_radius: f32,
     /// Kit mass scale: heavier kits get chunkier pods.
     pub bulk: f32,
+    /// Wheel half width and front steering lock (rad), from vehicle.ron:
+    /// the pods are faired to clear a tyre at full lock.
+    pub tyre_half_width: f32,
+    pub max_steer: f32,
 }
 
 /// Livery projection frame: flanks run back from `nose_z` and down from
@@ -49,10 +53,6 @@ pub struct Frame {
 pub type Tri = (Surface, [Vec3; 3], [Vec3; 3]);
 type Raw = (Surface, [Vec3; 3]);
 
-/// The stock wheel's half width and front steering lock (vehicle.ron): the
-/// pods are faired to clear a tyre at full lock.
-pub const TYRE_HALF_WIDTH: f32 = 0.13;
-pub const MAX_STEER: f32 = 32.0 * std::f32::consts::PI / 180.0;
 /// Faces meeting at less than this angle share smooth normals.
 const SMOOTH_COS: f32 = 0.766;
 
@@ -157,8 +157,8 @@ const SPLITTER: [(f32, f32); 6] = [
 ];
 
 /// Half width the front pods need to hold a tyre at full steering lock.
-pub fn tyre_reach(wheel_radius: f32, steer: f32) -> f32 {
-    TYRE_HALF_WIDTH * steer.cos() + wheel_radius * steer.sin()
+pub fn tyre_reach(s: &Stance, steer: f32) -> f32 {
+    s.tyre_half_width * steer.cos() + s.wheel_radius * steer.sin()
 }
 
 pub fn build(s: Stance) -> (Vec<Tri>, Frame) {
@@ -166,7 +166,7 @@ pub fn build(s: Stance) -> (Vec<Tri>, Frame) {
     let bulk = s.bulk.clamp(0.6, 1.6);
     let c = (h - 0.15).max(0.16);
     let pod = 0.2 * (0.85 + 0.15 * bulk);
-    let wide = ((tyre_reach(wr, MAX_STEER) + 0.025) / 0.92).max(pod * 1.1);
+    let wide = ((tyre_reach(&s, s.max_steer) + 0.025) / 0.92).max(pod * 1.1);
     let wx = h + wide;
     let top = ay + wr + 0.12 + 0.04 * bulk;
     let lift = 0.05 * (bulk - 1.0);
@@ -389,6 +389,8 @@ mod tests {
             axle_y: -0.1,
             wheel_radius: 0.3,
             bulk,
+            tyre_half_width: 0.13,
+            max_steer: 32f32.to_radians(),
         }
     }
 
@@ -444,14 +446,14 @@ mod tests {
             let s = stance(h, bulk);
             let (tris, _) = build(s);
             let wheels = [
-                (s.front_z, MAX_STEER),
-                (s.front_z, -MAX_STEER),
+                (s.front_z, s.max_steer),
+                (s.front_z, -s.max_steer),
                 (s.front_z, 0.0),
                 (s.rear_z, 0.0),
             ];
             for sx in [-1.0f32, 1.0] {
                 for (z, lock) in wheels {
-                    for v in [-TYRE_HALF_WIDTH, 0.0, TYRE_HALF_WIDTH] {
+                    for v in [-s.tyre_half_width, 0.0, s.tyre_half_width] {
                         for i in 0..=16 {
                             let a = std::f32::consts::PI * i as f32 / 16.0;
                             let (u, dy) = (s.wheel_radius * a.cos(), s.wheel_radius * a.sin());
