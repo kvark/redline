@@ -1,0 +1,60 @@
+     3.91%  [JIT] tid 1942963       [.] 0x00007fd676efba58
+     2.02%  [JIT] tid 1942963       [.] 0x00007fd676efba42
+     1.40%  main                    [.] _RNvMNtNtNtCs5MtldLKHyzi_7parry3d5query20nonlinear_shape_cast22nonlinear_rigid_motionNtB2_20NonlinearRigidMotion16position_at_time
+     1.39%  [JIT] tid 1942963       [.] 0x00007fd676ef20db
+     1.38%  [JIT] tid 1942963       [.] 0x00007fd676ef00a8
+     1.34%  [JIT] tid 1942963       [.] 0x00007fd676efc256
+     1.14%  [JIT] tid 1942963       [.] 0x00007fd676efc240
+     0.98%  [JIT] tid 1942963       [.] 0x00007fd676efc23c
+     0.98%  [JIT] tid 1942963       [.] 0x00007fd676efc268
+     0.89%  [JIT] tid 1942963       [.] 0x00007fd676efba5e
+     0.89%  [JIT] tid 1942963       [.] 0x00007fd676efc263
+     0.78%  [JIT] tid 1942963       [.] 0x00007fd676efc223
+     0.76%  [JIT] tid 1942963       [.] 0x00007fd676efc25d
+     0.74%  libvulkan_lvp.so        [.] 0x00000000003940cc
+     0.64%  [JIT] tid 1942963       [.] 0x00007fd676efc238
+     0.53%  main                    [.] _RNvMs2_NtNtNtCs5MtldLKHyzi_7parry3d5query3epa4epa3NtB5_4Face3new
+     0.51%  main                    [.] _RNvYNtNtNtCs5MtldLKHyzi_7parry3d5shape8cylinder8CylinderNtNtB6_11support_map10SupportMap13support_pointB8_
+     0.49%  [JIT] tid 1942963       [.] 0x00007fd676efb975
+     0.48%  main                    [.] _RINvNtNtNtCs5MtldLKHyzi_7parry3d5query20nonlinear_shape_cast44nonlinear_shape_cast_support_map_support_map6bisectNtNtNtB8_5shape4ball4BallB1N_EB8_
+     0.47%  [JIT] tid 1942963       [.] 0x00007fd676efba64
+     0.39%  [JIT] tid 1942963       [.] 0x00007fd676efba35
+     0.35%  libc.so.6               [.] 0x000000000017bb32
+     0.34%  [JIT] tid 1942963       [.] 0x00007fd676ef0093
+     0.34%  libvulkan_lvp.so        [.] 0x00000000002d59b4
+     0.33%  [JIT] tid 1942963       [.] 0x00007fd676efb984
+     0.30%  main                    [.] _RNvNvXs_NtNtNtCs5MtldLKHyzi_7parry3d5query5point14point_triangleNtNtNtBc_5shape8triangle8TriangleNtNtB8_11point_query22PointQueryWithLocation36project_local_point_and_get_location26stable_check_edges_voronoi
+     0.30%  [JIT] tid 1942963       [.] 0x00007fd676efc216
+     0.29%  libvulkan_lvp.so        [.] 0x00000000002e6253
+     0.29%  [JIT] tid 1942963       [.] 0x00007fd676ef223b
+     0.29%  [JIT] tid 1942963       [.] 0x00007fd676efb993
+     0.28%  [JIT] tid 1942963       [.] 0x00007fd676efb699
+     0.27%  [JIT] tid 1942963       [.] 0x00007fd676ef211d
+     0.26%  libvulkan_lvp.so        [.] 0x00000000002cf086
+     0.26%  main                    [.] _RINvNtNtNtCs5MtldLKHyzi_7parry3d5query20nonlinear_shape_cast44nonlinear_shape_cast_support_map_support_map11compute_toiNtNtB6_24default_query_dispatcher22DefaultQueryDispatcherNtNtNtB8_5shape4ball4BallB2O_EB8_.llvm.12207666013872379227
+     0.26%  [JIT] tid 1942963       [.] 0x00007fd676efab71
+     0.26%  [JIT] tid 1942963       [.] 0x00007fd676efa31b
+     0.26%  [JIT] tid 1942963       [.] 0x00007fd676efc210
+     0.25%  [JIT] tid 1942963       [.] 0x00007fd676ef20ff
+     0.25%  libvulkan_lvp.so        [.] 0x00000000002d13a9
+     0.25%  [JIT] tid 1942963       [.] 0x00007fd676ef220d
+     0.24%  [JIT] tid 1942963       [.] 0x00007fd676efc1fd
+     0.24%  libc.so.6               [.] malloc
+     0.24%  libvulkan_lvp.so        [.] 0x000000000039f0a7
+     0.23%  [JIT] tid 1942963       [.] 0x00007fd676ef947a
+     0.23%  libm.so.6               [.] __acosf_finite
+     0.23%  libvulkan_lvp.so        [.] 0x00000000002ce728
+     0.23%  main                    [.] _RINvMs4_NtNtNtCs5MtldLKHyzi_7parry3d5query3epa4epa3NtB6_3EPA14closest_pointsDNtNtNtBc_5shape11support_map10SupportMapEL_B1c_EBc_
+     0.23%  [JIT] tid 1942963       [.] 0x00007fd676efba29
+     0.21%  [JIT] tid 1942963       [.] 0x00007fd676ef98c4
+     0.21%  [JIT] tid 1942963       [.] 0x00007fd676efb847
+     0.21%  [JIT] tid 1942963       [.] 0x00007fd676ef00fd
+     0.21%  [JIT] tid 1942963       [.] 0x00007fd676efa2d5
+     0.21%  [JIT] tid 1942963       [.] 0x00007fd676efc180
+     0.21%  [JIT] tid 1942963       [.] 0x00007fd676efc1f9
+     0.21%  libvulkan_lvp.so        [.] 0x00000000002d1690
+     0.20%  [JIT] tid 1942963       [.] 0x00007fd676ef00d6
+     0.20%  [JIT] tid 1942963       [.] 0x00007fd676ef015c
+     0.20%  [JIT] tid 1942963       [.] 0x00007fd676ef9084
+     0.20%  libvulkan_lvp.so        [.] 0x000000000039f091
+     0.20%  [JIT] tid 1942963       [.] 0x00007fd676ef212b

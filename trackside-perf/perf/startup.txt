@@ -1,0 +1,18 @@
+s1-pre load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s1-main load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s1-skipboth load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s2-pre load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s2-main load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s2-skipboth load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s3-pre load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s3-main load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s3-skipboth load=2.53->2.53 wall=0s cpu_total=0.0s NOSTATS 
+s1-pre load=2.33->2.86 wall=4s cpu_total=11.9s frames=31 cpu_mean=101.95ms cpu_p95=128.21ms render_mean=97.91ms render_p95=125.43ms 
+s1-main load=2.86->2.86 wall=4s cpu_total=12.8s frames=31 cpu_mean=106.02ms cpu_p95=127.67ms render_mean=102.15ms render_p95=124.67ms 
+s1-skipboth load=2.86->2.79 wall=4s cpu_total=11.6s frames=31 cpu_mean=99.27ms cpu_p95=128.98ms render_mean=95.32ms render_p95=123.76ms 
+s2-pre load=2.79->2.73 wall=4s cpu_total=11.3s frames=31 cpu_mean=96.40ms cpu_p95=111.41ms render_mean=92.68ms render_p95=108.61ms 
+s2-main load=2.73->3.23 wall=4s cpu_total=12.0s frames=31 cpu_mean=99.72ms cpu_p95=112.75ms render_mean=95.88ms render_p95=109.89ms 
+s2-skipboth load=3.23->3.23 wall=4s cpu_total=11.7s frames=31 cpu_mean=98.59ms cpu_p95=115.72ms render_mean=94.74ms render_p95=112.97ms 
+s3-pre load=3.23->3.13 wall=4s cpu_total=11.8s frames=31 cpu_mean=103.22ms cpu_p95=118.52ms render_mean=99.36ms render_p95=115.57ms 
+s3-main load=3.13->3.12 wall=4s cpu_total=12.0s frames=31 cpu_mean=104.14ms cpu_p95=121.61ms render_mean=100.37ms render_p95=118.71ms 
+s3-skipboth load=3.12->3.03 wall=4s cpu_total=11.2s frames=31 cpu_mean=101.30ms cpu_p95=119.76ms render_mean=97.53ms render_p95=117.00ms 
