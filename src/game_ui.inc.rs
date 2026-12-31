@@ -18,14 +18,33 @@ impl Game {
         } = *event
         {
             #[cfg(not(target_arch = "wasm32"))]
-            {
-                if self.in_menu {
-                    return Err(QuitEvent);
-                }
-                self.open_menu();
-                self.window.request_redraw();
-                return Ok(winit::event_loop::ControlFlow::Poll);
+            if self.in_menu {
+                return Err(QuitEvent);
             }
+        }
+
+        // Esc and Tab (also on the web, where the browser may reserve Esc for
+        // fullscreen) toggle the race overlay on every platform.
+        if let winit::event::WindowEvent::KeyboardInput {
+            event:
+                winit::event::KeyEvent {
+                    physical_key:
+                        winit::keyboard::PhysicalKey::Code(
+                            winit::keyboard::KeyCode::Escape | winit::keyboard::KeyCode::Tab,
+                        ),
+                    state: winit::event::ElementState::Pressed,
+                    repeat,
+                    ..
+                },
+            ..
+        } = *event
+            && !self.in_menu
+        {
+            if !repeat {
+                self.toggle_race_overlay();
+                self.window.request_redraw();
+            }
+            return Ok(winit::event_loop::ControlFlow::Poll);
         }
 
         // Pause is global during a race, including when an egui widget has focus.
@@ -42,7 +61,7 @@ impl Game {
             && !self.in_menu
             && control::pause_key_intent(key, state, repeat)
         {
-            self.toggle_pause();
+            self.toggle_pause_control();
             self.window.request_redraw();
             return Ok(winit::event_loop::ControlFlow::Poll);
         }
@@ -204,6 +223,30 @@ impl Game {
         Ok(winit::event_loop::ControlFlow::Poll)
     }
 
+    fn toggle_race_overlay(&mut self) {
+        match self.race_overlay.take() {
+            Some(previously_paused) => {
+                if self.is_paused != previously_paused {
+                    self.toggle_pause();
+                }
+            }
+            None => {
+                self.race_overlay = Some(self.is_paused);
+                if !self.is_paused {
+                    self.toggle_pause();
+                }
+            }
+        }
+    }
+
+    /// The pause button and P resume straight into the race from the overlay.
+    fn toggle_pause_control(&mut self) {
+        if self.race_overlay.is_some() && self.is_paused {
+            self.race_overlay = None;
+        }
+        self.toggle_pause();
+    }
+
     fn toggle_pause(&mut self) {
         self.is_paused = !self.is_paused;
         // Never include paused wall time in the next fixed-step update.
@@ -254,18 +297,6 @@ impl Game {
             if self.in_menu {
                 self.populate_menu(egui_ctx);
             } else {
-                let mut frame = egui::Frame::side_top_panel(&egui_ctx.global_style());
-                let mut fill = frame.fill.to_array();
-                for channel in fill.iter_mut() {
-                    *channel = (*channel as u32 * 7 / 8) as u8;
-                }
-                frame.fill =
-                    egui::Color32::from_rgba_premultiplied(fill[0], fill[1], fill[2], fill[3]);
-                egui::Panel::right("hud")
-                    .frame(frame)
-                    .show_inside(egui_ctx, |ui| {
-                        egui::ScrollArea::vertical().show(ui, |ui| self.populate_hud(ui));
-                    });
                 self.populate_countdown(egui_ctx);
                 self.populate_launch_banner(egui_ctx);
                 self.populate_lap_callout(egui_ctx);
@@ -274,6 +305,28 @@ impl Game {
                 self.populate_speed_lines(egui_ctx);
                 self.populate_boost_indicator(egui_ctx);
                 self.populate_race_hud(egui_ctx);
+                if self.race_overlay.is_some() {
+                    let ctx = egui_ctx.ctx().clone();
+                    let max_h = (ctx.content_rect().height() - 80.0).max(120.0);
+                    egui::Window::new("Race controls")
+                        .order(egui::Order::Foreground)
+                        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                        .collapsible(false)
+                        .resizable(false)
+                        .movable(false)
+                        .default_width(360.0)
+                        .show(&ctx, |ui| {
+                            ui.ctx().move_to_top(ui.layer_id());
+                            egui::ScrollArea::vertical()
+                                .max_height(max_h)
+                                .show(ui, |ui| {
+                                    if ui.button("Close [Esc / Tab]").clicked() {
+                                        self.toggle_race_overlay();
+                                    }
+                                    self.populate_hud(ui);
+                                });
+                        });
+                }
             }
         });
 
@@ -810,7 +863,7 @@ impl Game {
             ui.heading("Redline");
             let label = if self.is_paused { "Resume [P]" } else { "Pause [P]" };
             if ui.button(label).clicked() {
-                self.toggle_pause();
+                self.toggle_pause_control();
             }
         });
         ui.label(format!(
@@ -828,8 +881,7 @@ impl Game {
         }
         ui.separator();
         let pose = self.vehicle.pose(&self.engine);
-        let query = planet::query_track(pose.position, &self.planet.track);
-        crate::route_map::show(ui, &pose, &self.planet, &self.race, &query);
+        crate::route_map::details(ui, &pose, &self.planet, &self.race);
         if self.countdown_locks_drive() {
             ui.colored_label(
                 egui::Color32::from_rgb(255, 220, 90),
@@ -839,7 +891,7 @@ impl Game {
         ui.separator();
         ui.label("W/↑ throttle   S/↓ brake   A/D steer");
         ui.label("R respawn   Space jump   ,/. roll");
-        ui.label("P pause/resume   Esc menu");
+        ui.label("P pause/resume   Esc / Tab race controls");
 
         egui::CollapsingHeader::new("Camera")
             .default_open(false)
@@ -912,6 +964,17 @@ impl Game {
             egui::Id::new("race_hud"),
         ));
         crate::race_hud::draw_hud(&painter, rect, &view);
+        let s = (rect.height() / 720.0).clamp(0.6, 2.0);
+        let size = egui::vec2(176.0, 150.0) * s;
+        let map_rect = egui::Rect::from_min_size(
+            rect.right_bottom() - size - egui::vec2(14.0, 14.0) * s,
+            size,
+        );
+        let rivals = self
+            .ai_drivers
+            .iter()
+            .map(|driver| driver.vehicle.pose(&self.engine).position);
+        crate::route_map::draw(&painter, map_rect, &pose, &self.planet, &self.race, &query, rivals);
     }
 
     fn follow_camera(&mut self) -> blade_engine::FrameCamera {

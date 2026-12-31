@@ -54,6 +54,8 @@ pub struct Game {
     /// `--frame-dt`: pretend each redraw took this long (capture pacing).
     frame_dt: Option<f32>,
     is_paused: bool,
+    /// Controls and camera overlay; Some(previously paused) while open.
+    race_overlay: Option<bool>,
     pub(crate) window: winit::window::Window,
     egui_state: egui_winit::State,
     egui_viewport_id: egui::ViewportId,
@@ -305,6 +307,7 @@ impl Game {
             chase: feel::ChaseCam::default(),
             frame_dt: cli.frame_dt,
             is_paused: in_menu,
+            race_overlay: None,
             window,
             egui_state,
             egui_viewport_id,
@@ -402,6 +405,7 @@ impl Game {
 
     fn open_menu(&mut self) {
         self.in_menu = true;
+        self.race_overlay = None;
         self.is_paused = true;
         self.start_countdown = None;
         self.lap_callout = None;
@@ -438,6 +442,7 @@ impl Game {
         self.chase.cut();
         self.in_menu = false;
         self.is_paused = false;
+        self.race_overlay = None;
         self.throttle_forward = false;
         self.throttle_reverse = false;
         self.steer_left = false;
