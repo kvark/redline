@@ -909,17 +909,27 @@ impl Game {
             return;
         }
         let pose = self.vehicle.pose(&self.engine);
-        let up = pose.position.normalize_or_zero();
-        let query = planet::query_track(pose.position, &self.planet.track);
-        let wind_dir = (query.side * 0.85 + up * 0.25 - query.tangent * 0.35).normalize_or_zero();
-        let ahead = pose.position + query.tangent * 18.0 - query.side * 6.0 + up * 2.2;
+        let track = &self.planet.track;
+        let query = planet::query_track(pose.position, track);
+        let k = self.step_index as usize / 6;
+        let sample = track[(query.index + 5 + (k * 3) % 8) % track.len()];
+        let up = sample.position.normalize_or_zero();
+        let side = up.cross(sample.tangent).normalize_or_zero();
+        // Horizontal crosswind with a varying angle; particles never climb.
+        let lean = ((k % 5) as f32 - 2.0) * 0.18;
+        let wind = (side + sample.tangent * lean)
+            .reject_from(up)
+            .normalize_or_zero();
         let granted = self.wind_ledger.reserve(self.sim_time, 3);
-        if granted > 0 {
-            self.engine
-                .particle_burst(self.wind_dust, granted, ahead.into());
-        }
         if let Some(system) = self.engine.particle_system_mut(self.wind_dust) {
-            system.axis = wind_dir.into();
+            system.axis = wind.into();
+            system.effect.particle.color = edge_dust::wind_color(up);
+        }
+        for j in 0..granted {
+            let lateral = (j as f32 * 0.3 - 0.4) * self.planet.track_width;
+            let dir = (sample.position + side * lateral).normalize_or_zero();
+            let at = dir * (sample.position.length() + 0.3);
+            self.engine.particle_burst(self.wind_dust, 1, at.into());
         }
     }
 
@@ -1913,8 +1923,8 @@ fn populate_world(
         engine,
         assets,
         &generated,
-        &planet.track,
-        planet.track_width,
+        &planet,
+        planet_cfg,
         race_cfg.checkpoint_count,
     );
     world_handles.extend(trackside_life.handles());

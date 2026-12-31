@@ -24,6 +24,10 @@ const SIGN_GAP: f32 = 6.5;
 const GANTRY_HEIGHT: f32 = 9.5;
 const GANTRY_GAP: f32 = 3.0;
 const SINK: f32 = 0.5;
+/// Habitat sites (sixty-fourths of the lap, side), shared with the radar dishes.
+/// Open stretches between canyons, in front of the sign boards.
+pub(crate) const HABITATS: [(usize, f32); 3] = [(11, 1.0), (34, -1.0), (47, 1.0)];
+pub(crate) const HABITAT_GAP: f32 = 6.0;
 /// Grandstand front face past the ribbon edge, tier size, and its reach
 /// (samples either side of the start line).
 const STAND_GAP: f32 = 7.0;
@@ -372,8 +376,13 @@ pub fn build(track: &[planet::TrackSample], track_width: f32, checkpoint_count: 
         let at = foot + up * (POST_HEIGHT * 0.55);
         kit.block(band, at, axes, Vec3::new(0.14, 0.25, 0.14));
         if k.is_multiple_of(3) {
-            let pennant = foot + up * (POST_HEIGHT - 0.72) + across * 0.46;
-            kit.block(Paint::Team(k % livery::TEAMS.len()), pennant, axes, Vec3::new(0.28, 0.46, 0.03));
+            // Double-sided triangle whose hoist starts inside the pole.
+            let hoist = foot + up * (POST_HEIGHT - 0.72) + across * 0.08;
+            kit.paint(Paint::Team(k % livery::TEAMS.len())).pennant(
+                hoist + up * 0.38,
+                hoist + across * 1.17 - up * 0.05,
+                hoist - up * 0.38,
+            );
         }
     }
 
@@ -419,21 +428,13 @@ pub fn build(track: &[planet::TrackSample], track_width: f32, checkpoint_count: 
 
     grandstand(&mut kit, track, start, edge, &ground);
     pit_lane(&mut kit, track, start, edge, &ground);
-    for (idx, &(share, side)) in [(4usize, 1.0f32), (9, -1.0), (14, 1.0)].iter().enumerate() {
-        let i = gates[gates.len() * share / 16];
-        habitat(&mut kit, track, i, side * (edge + 8.4), idx, &ground);
+    for (idx, &(share, side)) in HABITATS.iter().enumerate() {
+        let i = n * share / 64;
+        habitat(&mut kit, track, i, side * (edge + HABITAT_GAP), idx, &ground);
     }
-    for (idx, &(share, side)) in [
-        (2usize, -1.0f32),
-        (4, -1.0),
-        (7, 1.0),
-        (9, 1.0),
-        (12, -1.0),
-        (14, -1.0),
-    ]
-    .iter()
-    .enumerate()
-    {
+    // Keep masts clear of canyon sections (shares 4, 10 and 14).
+    let masts = [(2usize, -1.0f32), (5, -1.0), (7, 1.0), (9, 1.0), (12, -1.0), (15, 1.0)];
+    for (idx, &(share, side)) in masts.iter().enumerate() {
         let i = gates[gates.len() * share / 16];
         antenna_mast(&mut kit, track, i, side * (edge + 6.4), idx, &ground);
     }
@@ -746,104 +747,37 @@ fn pit_lane(
 }
 
 /// Compact faceted Mars habitat dome with lit viewport strip, airlock & solar wing.
-fn habitat(
-    kit: &mut Kit,
-    track: &[planet::TrackSample],
-    i: usize,
-    offset: f32,
-    idx: usize,
-    ground: &impl Fn(Vec3) -> f32,
-) {
+#[rustfmt::skip]
+fn habitat(kit: &mut Kit, track: &[planet::TrackSample], i: usize, offset: f32, idx: usize, ground: &impl Fn(Vec3) -> f32) {
     let (foot, [across, up, tangent]) = beside(track, i, offset, ground);
     let axes = [across, up, tangent];
-    // Concrete foundation pad.
-    kit.block(
-        Paint::Concrete,
-        foot + up * 0.1,
-        axes,
-        Vec3::new(3.2, 0.45, 3.2),
-    );
-    // Tiered octagonal-feel geodesic shell (low fill, crisp silhouette).
-    kit.block(
-        Paint::White,
-        foot + up * 1.15,
-        axes,
-        Vec3::new(2.55, 0.72, 2.55),
-    );
-    let diag = [
-        (across + tangent).normalize_or_zero(),
-        up,
-        (tangent - across).normalize_or_zero(),
-    ];
-    kit.block(
-        Paint::White,
-        foot + up * 1.15,
-        diag,
-        Vec3::new(2.5, 0.7, 2.5),
-    );
-    kit.block(
-        Paint::White,
-        foot + up * 2.15,
-        axes,
-        Vec3::new(1.85, 0.48, 1.85),
-    );
-    kit.block(
-        Paint::Frame,
-        foot + up * 2.72,
-        axes,
-        Vec3::new(1.05, 0.18, 1.05),
-    );
-    // Dark structural rib bands & warm glowing viewport slit facing the track.
-    kit.block(
-        Paint::Frame,
-        foot + up * 1.82,
-        axes,
-        Vec3::new(2.62, 0.09, 2.62),
-    );
-    kit.block(
-        Paint::Lamp,
-        foot + up * 1.38 + across * 2.52,
-        axes,
-        Vec3::new(0.08, 0.18, 1.35),
-    );
-    // Side airlock module + team-colored trim stripe.
-    kit.block(
-        Paint::Frame,
-        foot + up * 0.95 + tangent * 2.95,
-        axes,
-        Vec3::new(0.95, 0.65, 0.65),
-    );
-    kit.block(
-        Paint::Team(idx % livery::TEAMS.len()),
-        foot + up * 1.65 + tangent * 2.95,
-        axes,
-        Vec3::new(0.98, 0.09, 0.68),
-    );
+    let v = Vec3::new;
+    use Paint::*;
+    // (paint, centre in the local frame, half extents)
+    for (paint, c, h) in [
+        (Concrete, v(0.0, 0.1, 0.0), v(3.2, 0.45, 3.2)),
+        (White, v(0.0, 1.15, 0.0), v(2.55, 0.72, 2.55)),
+        (White, v(0.0, 2.15, 0.0), v(1.85, 0.48, 1.85)),
+        (Frame, v(0.0, 2.72, 0.0), v(1.05, 0.18, 1.05)),
+        (Frame, v(0.0, 1.82, 0.0), v(2.62, 0.09, 2.62)),
+        (Lamp, v(2.52, 1.38, 0.0), v(0.08, 0.18, 1.35)),
+        (Frame, v(0.0, 0.95, 2.95), v(0.95, 0.65, 0.65)),
+        (Team(idx % livery::TEAMS.len()), v(0.0, 1.65, 2.95), v(0.98, 0.09, 0.68)),
+        (Frame, v(0.0, 1.5, -3.8), v(0.12, 1.4, 0.12)),
+    ] {
+        kit.block(paint, foot + across * c.x + up * c.y + tangent * c.z, axes, h);
+    }
+    let diag = [(across + tangent).normalize_or_zero(), up, (tangent - across).normalize_or_zero()];
+    kit.block(White, foot + up * 1.15, diag, v(2.5, 0.7, 2.5));
     // Slim tilted solar wing on the far side.
     let tilt_up = (up * 0.85 + across * 0.52).normalize_or_zero();
-    let tilt_ac = tangent.cross(tilt_up).normalize_or_zero();
-    let s_axes = [tilt_ac, tilt_up, tangent];
-    kit.block(
-        Paint::Frame,
-        foot + up * 1.5 - tangent * 3.8,
-        axes,
-        Vec3::new(0.12, 1.4, 0.12),
-    );
-    kit.block(
-        Paint::Frame,
-        foot + up * 2.5 - tangent * 3.8,
-        s_axes,
-        Vec3::new(1.3, 0.05, 1.9),
-    );
-    kit.block(
-        Paint::White,
-        foot + up * 2.56 - tangent * 3.8,
-        s_axes,
-        Vec3::new(1.22, 0.02, 0.08),
-    );
+    let s_axes = [tangent.cross(tilt_up).normalize_or_zero(), tilt_up, tangent];
+    kit.block(Frame, foot + up * 2.5 - tangent * 3.8, s_axes, v(1.3, 0.05, 1.9));
+    kit.block(White, foot + up * 2.56 - tangent * 3.8, s_axes, v(1.22, 0.02, 0.08));
 }
 
 /// Tall, ultra-thin telemetry/comms antenna mast with cross-arms, dish & beacon.
+#[rustfmt::skip]
 fn antenna_mast(
     kit: &mut Kit,
     track: &[planet::TrackSample],
@@ -856,62 +790,27 @@ fn antenna_mast(
     let axes = [across, up, tangent];
     let h = 11.5 + (idx % 3) as f32 * 2.2;
     // Footing + ultra-thin tapered mast (negligible fill cost).
-    kit.block(
-        Paint::Concrete,
-        foot + up * 0.25,
-        axes,
-        Vec3::new(0.75, 0.55, 0.75),
-    );
-    kit.block(
-        Paint::Frame,
-        foot + up * (h * 0.35),
-        axes,
-        Vec3::new(0.14, h * 0.35, 0.14),
-    );
-    kit.block(
-        Paint::Frame,
-        foot + up * (h * 0.82),
-        axes,
-        Vec3::new(0.08, h * 0.22, 0.08),
-    );
+    kit.block( Paint::Concrete, foot + up * 0.25, axes, Vec3::new(0.75, 0.55, 0.75), );
+    kit.block( Paint::Frame, foot + up * (h * 0.35), axes, Vec3::new(0.14, h * 0.35, 0.14), );
+    kit.block( Paint::Frame, foot + up * (h * 0.82), axes, Vec3::new(0.08, h * 0.22, 0.08), );
     // Twin cross-arms & telemetry array bars.
     for frac in [0.58f32, 0.78] {
         let arm = foot + up * (h * frac);
         kit.block(Paint::Frame, arm, axes, Vec3::new(1.25, 0.05, 0.05));
-        kit.block(
-            Paint::White,
-            arm + across * 1.1,
-            axes,
-            Vec3::new(0.06, 0.38, 0.06),
-        );
-        kit.block(
-            Paint::White,
-            arm - across * 1.1,
-            axes,
-            Vec3::new(0.06, 0.38, 0.06),
-        );
+        kit.block( Paint::White, arm + across * 1.1, axes, Vec3::new(0.06, 0.38, 0.06), );
+        kit.block( Paint::White, arm - across * 1.1, axes, Vec3::new(0.06, 0.38, 0.06), );
     }
     // Small tilted comms dish midway up.
     let dish_n = (across * 0.75 + up * 0.66).normalize_or_zero();
     let dish_u = tangent.cross(dish_n).normalize_or_zero();
-    kit.block(
-        Paint::White,
-        foot + up * (h * 0.66) + across * 0.35,
-        [dish_u, tangent, dish_n],
-        Vec3::new(0.65, 0.65, 0.05),
-    );
+    kit.block( Paint::White, foot + up * (h * 0.66) + across * 0.35, [dish_u, tangent, dish_n], Vec3::new(0.65, 0.65, 0.05), );
     // Bright beacon tip (magenta or white, never amber/cyan).
     let tip = if idx.is_multiple_of(2) {
         Paint::Magenta
     } else {
         Paint::Lamp
     };
-    kit.block(
-        tip,
-        foot + up * (h + 0.18),
-        axes,
-        Vec3::new(0.14, 0.22, 0.14),
-    );
+    kit.block( tip, foot + up * (h + 0.18), axes, Vec3::new(0.14, 0.22, 0.14), );
 }
 
 pub fn write_model(

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use glam::{Quat, Vec3};
 
-use crate::{gate_pylons::Boxes, glb, planet, race, trackside};
+use crate::{config, gate_pylons::Boxes, glb, planet, race, trackside};
 
 struct Drone {
     handle: blade_engine::ObjectHandle,
@@ -89,33 +89,17 @@ fn finish_parts(items: [(trackside::Paint, &str, Boxes); 4]) -> Vec<glb::MeshDat
         .collect()
 }
 
+#[rustfmt::skip]
 fn build_drone_meshes() -> Vec<glb::MeshData> {
     let ax = [Vec3::X, Vec3::Y, Vec3::Z];
-    let (mut f, mut w, mut l, mut m) = (
-        Boxes::default(),
-        Boxes::default(),
-        Boxes::default(),
-        Boxes::default(),
-    );
+    let (mut f, mut w, mut l, mut m) = ( Boxes::default(), Boxes::default(), Boxes::default(), Boxes::default(), );
     f.push(Vec3::ZERO, ax, Vec3::new(0.28, 0.14, 0.34));
     f.push(Vec3::new(0.0, -0.14, 0.18), ax, Vec3::new(0.12, 0.10, 0.14));
     l.push(Vec3::new(0.0, -0.14, 0.34), ax, Vec3::new(0.08, 0.06, 0.03));
     for sx in [-1.0f32, 1.0] {
-        f.push(
-            Vec3::new(sx * 0.42, 0.02, 0.0),
-            ax,
-            Vec3::new(0.18, 0.04, 0.06),
-        );
-        w.push(
-            Vec3::new(sx * 0.62, 0.02, 0.0),
-            ax,
-            Vec3::new(0.12, 0.11, 0.24),
-        );
-        l.push(
-            Vec3::new(sx * 0.62, -0.10, 0.0),
-            ax,
-            Vec3::new(0.08, 0.02, 0.12),
-        );
+        f.push( Vec3::new(sx * 0.42, 0.02, 0.0), ax, Vec3::new(0.18, 0.04, 0.06), );
+        w.push( Vec3::new(sx * 0.62, 0.02, 0.0), ax, Vec3::new(0.12, 0.11, 0.24), );
+        l.push( Vec3::new(sx * 0.62, -0.10, 0.0), ax, Vec3::new(0.08, 0.02, 0.12), );
     }
     m.push(Vec3::new(0.0, 0.20, -0.08), ax, Vec3::new(0.08, 0.05, 0.08));
     w.push(Vec3::new(0.0, 0.36, -0.22), ax, Vec3::new(0.02, 0.22, 0.02));
@@ -173,14 +157,16 @@ fn add_visual(
 }
 
 /// Spawn hovering marshal drones and rotating radar dishes around the circuit.
+#[rustfmt::skip]
 pub fn spawn(
     engine: &mut blade_engine::Engine,
     assets: &Path,
     out_dir: &Path,
-    track: &[planet::TrackSample],
-    track_width: f32,
+    planet: &planet::GeneratedPlanet,
+    planet_cfg: config::Planet,
     checkpoint_count: u32,
 ) -> TracksideLife {
+    let (track, track_width) = (&planet.track[..], planet.track_width);
     if track.len() < 16 {
         return TracksideLife::empty();
     }
@@ -195,7 +181,11 @@ pub fn spawn(
     let mut life = TracksideLife::empty();
 
     let drone_path = out_dir.join("marshal-drone.glb");
-    if glb::write_glb_if_changed(&drone_path, &build_drone_meshes()).is_ok() {
+    let drone_path_result = glb::write_glb_if_changed(&drone_path, &build_drone_meshes());
+    if let Err(err) = &drone_path_result {
+        log::warn!("failed to write {}: {err}", drone_path.display());
+    }
+    if drone_path_result.is_ok() {
         let model = rel(&drone_path);
         for (idx, &(g, s, h)) in [
             (0, -1.0, 5.8),
@@ -208,10 +198,7 @@ pub fn spawn(
         .enumerate()
         {
             let sample = &track[gates[(gates.len() * g / 16) % gates.len()]];
-            let (normal, tangent) = (
-                sample.normal.normalize_or_zero(),
-                sample.tangent.normalize_or_zero(),
-            );
+            let (normal, tangent) = ( sample.normal.normalize_or_zero(), sample.tangent.normalize_or_zero(), );
             let side = normal.cross(tangent).normalize_or_zero() * s;
             let anchor = sample.position + side * (edge + 4.8);
             let handle = add_visual(
@@ -234,7 +221,11 @@ pub fn spawn(
     }
 
     let dish_path = out_dir.join("radar-dish.glb");
-    if glb::write_glb_if_changed(&dish_path, &build_dish_meshes()).is_ok() {
+    let dish_path_result = glb::write_glb_if_changed(&dish_path, &build_dish_meshes());
+    if let Err(err) = &dish_path_result {
+        log::warn!("failed to write {}: {err}", dish_path.display());
+    }
+    if dish_path_result.is_ok() {
         let model = rel(&dish_path);
         for (idx, &(g, s, gap, lift)) in [
             (0, -1.0, 9.6, 3.85),
@@ -245,13 +236,20 @@ pub fn spawn(
         .enumerate()
         {
             let sample = &track[gates[(gates.len() * g / 16) % gates.len()]];
-            let (normal, tangent) = (
-                sample.normal.normalize_or_zero(),
-                sample.tangent.normalize_or_zero(),
-            );
+            let (normal, tangent) = ( sample.normal.normalize_or_zero(), sample.tangent.normalize_or_zero(), );
             let side = normal.cross(tangent).normalize_or_zero() * s;
-            let position = sample.position + side * (edge + gap) + normal * lift;
-            let base_rot = planet::surface_quat(normal, tangent);
+            let (position, base_rot) = if idx == 0 {
+                ( sample.position + side * (edge + gap) + normal * lift, planet::surface_quat(normal, tangent))
+            } else {
+                let (share, hside) = trackside::HABITATS[idx - 1];
+                let hs = &track[track.len() * share / 64];
+                let across = hs.normal.cross(hs.tangent).normalize_or_zero() * hside;
+                let up =
+                    (hs.position + across * (edge + trackside::HABITAT_GAP)).normalize_or_zero();
+                let dirs: Vec<Vec3> = track.iter().map(|s| s.normal).collect();
+                let ground = planet::surface_height(up, planet_cfg, &dirs);
+                (up * (ground + 2.9), planet::surface_quat(up, hs.tangent))
+            };
             let handle = add_visual(
                 engine,
                 format!("radar-dish-{idx}"),
