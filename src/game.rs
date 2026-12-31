@@ -25,7 +25,6 @@ use crate::ghost;
 use crate::lap_callout;
 use crate::launch;
 use crate::livery;
-use crate::mars_sky;
 use crate::menu;
 use crate::planet;
 use crate::race;
@@ -79,6 +78,7 @@ pub struct Game {
     menu_vehicle: menu::VehicleId,
     menu_map: menu::MapId,
     active_map: menu::MapId,
+    cached_skies: Vec<menu::MapId>,
     controller: control::PlayerController,
     throttle_forward: bool,
     throttle_reverse: bool,
@@ -238,24 +238,9 @@ impl Game {
                 })
             },
         });
-        // Baked dusty Mars dome; WebGL is happier with a smaller map at boot.
-        let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
-            (512, 256)
-        } else {
-            (1024, 512)
-        };
-        engine.create_environment_map("mars-sky", sky_w, sky_h, &mars_sky::sky(sky_w, sky_h));
-
         let active_map = cli.map.unwrap_or(menu::MapId::MarsClassic);
-        if active_map != menu::MapId::MarsClassic {
-            let look = crate::look::look(active_map);
-            engine.create_environment_map(
-                "circuit-sky",
-                sky_w,
-                sky_h,
-                &mars_sky::sky_look(sky_w, sky_h, look),
-            );
-        }
+        let mut cached_skies = Vec::new();
+        crate::sky_cache::set_circuit_sky(&mut engine, &assets, &mut cached_skies, active_map);
         let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut engine, &assets, active_map);
 
@@ -276,6 +261,18 @@ impl Game {
         let dust = engine.create_particle_system("wheel-trail", &edge_dust::trail_effect());
         let edge_dust = engine.create_particle_system("edge-dust", &edge_dust::effect());
         let wind_dust = engine.create_particle_system("wind-dust", &edge_dust::wind_effect());
+        if crate::look::look(active_map).cold_grey {
+            for (system, effect) in [
+                (dust, edge_dust::trail_effect()),
+                (edge_dust, edge_dust::effect()),
+                (wind_dust, edge_dust::wind_effect()),
+            ] {
+                if let Some(system) = engine.particle_system_mut(system) {
+                    system.effect.particle.color =
+                        edge_dust::color_for(effect.particle.color, true);
+                }
+            }
+        }
 
         log::info!(
             "drivers ready: player + {} AI (script={:?}, menu={})",
@@ -346,6 +343,7 @@ impl Game {
             menu_vehicle,
             menu_map: active_map,
             active_map,
+            cached_skies,
             controller: control::PlayerController::default(),
             throttle_forward: false,
             throttle_reverse: false,
@@ -408,31 +406,21 @@ impl Game {
         self.spawn = spawn;
         self.race = race;
         self.track_spacing = track_spacing(&self.planet.track);
+        let previous = self.active_map;
         self.active_map = map;
-        if map != menu::MapId::MarsClassic {
-            let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
-                (512, 256)
-            } else {
-                (1024, 512)
-            };
-            self.engine.create_environment_map(
-                "circuit-sky",
-                sky_w,
-                sky_h,
-                &mars_sky::sky_look(sky_w, sky_h, crate::look::look(map)),
-            );
-        } else {
-            let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
-                (512, 256)
-            } else {
-                (1024, 512)
-            };
-            self.engine.create_environment_map(
-                "mars-sky",
-                sky_w,
-                sky_h,
-                &mars_sky::sky(sky_w, sky_h),
-            );
+        crate::sky_cache::set_circuit_sky(&mut self.engine, &assets, &mut self.cached_skies, map);
+        let cold = crate::look::look(map).cold_grey;
+        if cold != crate::look::look(previous).cold_grey {
+            for (system, effect) in [
+                (self.dust, edge_dust::trail_effect()),
+                (self.edge_dust, edge_dust::effect()),
+                (self.wind_dust, edge_dust::wind_effect()),
+            ] {
+                if let Some(system) = self.engine.particle_system_mut(system) {
+                    system.effect.particle.color =
+                        edge_dust::color_for(effect.particle.color, cold);
+                }
+            }
         }
         self.chase.cut();
     }
@@ -975,7 +963,10 @@ impl Game {
             .normalize_or_zero();
         if let Some(system) = self.engine.particle_system_mut(self.wind_dust) {
             system.axis = wind.into();
-            system.effect.particle.color = edge_dust::wind_color(up);
+            system.effect.particle.color = edge_dust::color_for(
+                edge_dust::wind_color(up),
+                crate::look::look(self.active_map).cold_grey,
+            );
         }
         self.engine
             .particle_burst(self.wind_dust, granted, at.into());
@@ -1944,6 +1935,7 @@ fn populate_world(
         planet.track_width,
         planet_cfg,
         race_cfg.checkpoint_count,
+        crate::look::look(map),
     ) {
         let pylons = blade_engine::config::Object {
             name: "gate-pylons".to_string(),
