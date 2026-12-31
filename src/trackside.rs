@@ -819,22 +819,19 @@ pub fn write_model(
     track_width: f32,
     planet_cfg: config::Planet,
     checkpoint_count: u32,
+    circuit: crate::look::Look,
 ) -> Option<PathBuf> {
     let dirs: Vec<Vec3> = track.iter().map(|s| s.normal).collect();
     let ground = |up: Vec3| planet::surface_height(up, planet_cfg, &dirs);
     let mut meshes = build(track, track_width, checkpoint_count, ground).finish();
-    if planet_cfg.layout == config::TrackLayout::Valles {
+    if circuit.cold_grey {
         for mesh in &mut meshes {
-            // Keep amber edge paint and team colours; shift concrete and ochre.
-            if mesh.name.contains("Amber")
-                || mesh.name.contains("Team")
-                || mesh.name.contains("Magenta")
-            {
-                continue;
+            if matches!(
+                mesh.name.as_str(),
+                "trackside-Rock" | "trackside-Ochre" | "trackside-Concrete" | "trackside-Frame"
+            ) {
+                crate::look::cold_grey(&mut mesh.base_color);
             }
-            mesh.base_color[0] = (mesh.base_color[0] * 0.78 + 0.05).clamp(0.0, 1.0);
-            mesh.base_color[1] = (mesh.base_color[1] * 0.74 + 0.04).clamp(0.0, 1.0);
-            mesh.base_color[2] = (mesh.base_color[2] * 0.95 + 0.08).clamp(0.0, 1.0);
         }
     }
     if meshes.is_empty() {

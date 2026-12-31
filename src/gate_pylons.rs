@@ -167,6 +167,7 @@ pub fn write_model(
     track_width: f32,
     planet_cfg: config::Planet,
     checkpoint_count: u32,
+    circuit: crate::look::Look,
 ) -> Option<PathBuf> {
     let dirs: Vec<glam::Vec3> = track.iter().map(|s| s.normal).collect();
     let ground = |up: glam::Vec3| planet::surface_height(up, planet_cfg, &dirs);
@@ -218,9 +219,17 @@ pub fn write_model(
         return None;
     }
     let path = out_dir.join("gate-pylons.glb");
+    let mut body_color = [0.09, 0.07, 0.07, 1.0];
+    let mut glow_color = [1.0, 0.55, 0.2, 1.0];
+    let mut glow_light = [6.0, 2.2, 0.5];
+    if circuit.cold_grey {
+        crate::look::cold_grey(&mut body_color);
+        glow_color = [0.55, 0.62, 0.75, 1.0];
+        glow_light = [2.0, 2.3, 2.8];
+    }
     let meshes = [
-        body.finish("gate-body", [0.09, 0.07, 0.07, 1.0], [0.0, 0.0, 0.0]),
-        glow.finish("gate-glow", [1.0, 0.55, 0.2, 1.0], [6.0, 2.2, 0.5]),
+        body.finish("gate-body", body_color, [0.0, 0.0, 0.0]),
+        glow.finish("gate-glow", glow_color, glow_light),
         start.finish("gate-start", [1.0, 0.25, 0.2, 1.0], [6.5, 0.7, 0.5]),
     ];
     glb::write_glb(&path, &meshes).ok()?;

@@ -139,6 +139,28 @@ pub fn wind_color(up: glam::Vec3) -> blade_particle::ColorConfig {
     blade_particle::ColorConfig::Solid([r, g, b, (175.0 - 25.0 * day) as u8])
 }
 
+/// Cold grey regolith dust for circuits that use the grey palette.
+pub fn color_for(
+    mut color: blade_particle::ColorConfig,
+    cold_grey: bool,
+) -> blade_particle::ColorConfig {
+    if cold_grey {
+        let grey = |c: &mut [u8; 4]| {
+            let v = c[0];
+            c[0] = (v as f32 * 0.82) as u8;
+            c[1] = (v as f32 * 0.88) as u8;
+            c[2] = v;
+        };
+        match color {
+            blade_particle::ColorConfig::Solid(ref mut c) => grey(c),
+            blade_particle::ColorConfig::Palette(ref mut colors) => {
+                colors.iter_mut().for_each(grey)
+            }
+        }
+    }
+    color
+}
+
 pub fn wind_gate(step: u32) -> bool {
     step.is_multiple_of(WIND_GATE)
 }
