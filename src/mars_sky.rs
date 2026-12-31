@@ -1,7 +1,8 @@
 //! Equirect Mars sky for the environment map: a bold butterscotch dome that
-//! sinks to dusky rust away from the sun, plus Phobos and Deimos.
-//! Baked once on the CPU into the existing env-map path, so no new shader,
-//! blend mode or texture format reaches WebGL2.
+//! sinks to dusky rust away from the sun, with horizon dust haze, high Martian
+//! dust wisps, stars, plus Phobos and Deimos. Baked once on the CPU into the
+//! existing env-map path, so no new shader, blend mode or texture format
+//! reaches WebGL2 and runtime CPU cost is zero.
 
 use std::f32::consts;
 
@@ -12,8 +13,8 @@ const SUN_CORE: f32 = 0.09;
 const SUN_GLOW: f32 = 0.42;
 /// From the Martian surface Phobos spans ~0.6 of the Sun's disc and Deimos
 /// is close to a bright point (~0.1). Deimos is nudged up to stay visible.
-const PHOBOS_RADIUS: f32 = SUN_CORE * 0.6;
-const DEIMOS_RADIUS: f32 = SUN_CORE * 0.15;
+const PHOBOS_RADIUS: f32 = SUN_CORE * 0.68;
+const DEIMOS_RADIUS: f32 = SUN_CORE * 0.16;
 
 pub const PHOBOS_DIR: glam::Vec3 = glam::Vec3::new(0.844, 0.03, -0.535);
 pub const DEIMOS_DIR: glam::Vec3 = glam::Vec3::new(0.643, 0.503, -0.577);
@@ -25,6 +26,9 @@ const FAR: glam::Vec3 = glam::Vec3::new(44.0, 32.0, 88.0);
 const MID: glam::Vec3 = glam::Vec3::new(110.0, 54.0, 112.0);
 const GLOW: glam::Vec3 = glam::Vec3::new(176.0, 78.0, 70.0);
 const NEAR: glam::Vec3 = glam::Vec3::new(188.0, 128.0, 76.0);
+/// Warm suspended-regolith horizon haze tint (sunward) and cool dust (anti-sun).
+const HAZE_WARM: glam::Vec3 = glam::Vec3::new(196.0, 110.0, 78.0);
+const HAZE_COOL: glam::Vec3 = glam::Vec3::new(118.0, 62.0, 102.0);
 
 /// Blade's raster sky shows an `Rgba8Unorm` env texel `v` (linear) as
 /// `srgb(v / (v + 1))`, a fixed Reinhard, so the brightest texel only reaches
@@ -73,6 +77,16 @@ fn texel_dir(x: u32, y: u32, width: u32, height: u32) -> glam::Vec3 {
     )
 }
 
+/// Subtle layered Martian dust wisps / high cirrus streaks (0..1).
+fn dust_wisp(dir: glam::Vec3) -> f32 {
+    let az = dir.x.atan2(dir.z);
+    let el = dir.y;
+    let w1 = (el * 11.0 + (az * 2.0).sin() * 0.9 + (az * 5.0 + 1.1).cos() * 0.35).sin();
+    let w2 = (el * 19.0 - (az * 3.0 - 0.7).cos() * 0.7 + (dir.x * 4.5).sin() * 0.4).sin();
+    let band = (1.0 - (el.abs() - 0.22).abs() * 2.6).clamp(0.0, 1.0);
+    ((w1 * 0.6 + w2 * 0.4) * 0.5 + 0.5).powf(2.4) * band
+}
+
 /// Lit moon color at `dir`, if it falls on the disc (`squash` < 1 flattens it).
 fn moon(
     dir: glam::Vec3,
@@ -98,9 +112,13 @@ fn moon(
     let lit = normal.dot(sun).max(0.0);
     // Soft limb so the disc does not alias into a hard square edge.
     let limb = ((1.0 - r2) * 6.0).min(1.0);
-    // Coarse albedo blotches hint at craters (Stickney) without a texture.
-    let blotch = 0.85 + 0.15 * ((x * 5.3).sin() * (y * 4.1 + x * 2.0).cos());
-    Some(glam::Vec3::new(132.0, 112.0, 98.0) * (0.12 + 0.88 * lit) * limb * blotch)
+    // Coarse albedo blotches + Stickney-like crater depression without a texture.
+    let blotch = 0.84 + 0.16 * ((x * 5.3).sin() * (y * 4.1 + x * 2.0).cos());
+    let stickney = (((x - 0.25).powi(2) + (y + 0.15).powi(2)).sqrt() * 3.2).clamp(0.65, 1.0);
+    let rim = (r2.powf(3.0) * lit * 0.35).min(0.35);
+    Some(
+        glam::Vec3::new(152.0, 128.0, 112.0) * (0.14 + 0.92 * lit + rim) * limb * blotch * stickney,
+    )
 }
 
 pub fn sky(width: u32, height: u32) -> Vec<[u8; 4]> {
@@ -118,24 +136,45 @@ pub fn sky(width: u32, height: u32) -> Vec<[u8; 4]> {
             } else {
                 GLOW.lerp(NEAR, ((t - 0.78) / 0.22).powf(0.8))
             };
+            // Suspended Martian horizon haze: strongest near the equatorial dust
+            // belt and warmer toward the sun, giving depth without washing out dusk.
+            let horizon = (1.0 - dir.y.abs() * 2.4).clamp(0.0, 1.0).powf(2.2);
+            let haze_tint = HAZE_COOL.lerp(HAZE_WARM, t.powf(1.2));
+            color = color.lerp(haze_tint, horizon * (0.14 + 0.18 * t));
+            // High-altitude Martian dust wisps.
+            let wisp = dust_wisp(dir);
+            let wisp_tint =
+                glam::Vec3::new(136.0, 74.0, 116.0).lerp(glam::Vec3::new(204.0, 134.0, 92.0), t);
+            color = color.lerp(wisp_tint, wisp * (0.10 + 0.14 * t));
             // Fine suspended-dust grain keeps the dome from banding.
             let grain = (crate::game::hash_u32(x ^ y.wrapping_mul(width)) & 7) as f32 - 3.5;
             color += glam::Vec3::splat(grain * 0.8);
-            // Only the brightest stars cut through, on the darkest side.
+            // Two-tier starfield on the dark indigo side.
             let h = crate::game::hash_u32(x.wrapping_mul(9_781) ^ y.wrapping_mul(6_271));
-            if t < 0.35 && h.is_multiple_of(1_600) {
-                color += glam::Vec3::splat(110.0 * (1.0 - t / 0.35));
+            if t < 0.38 {
+                let dark = 1.0 - t / 0.38;
+                if h.is_multiple_of(1_200) {
+                    color += glam::Vec3::new(125.0, 122.0, 138.0) * dark;
+                } else if h.is_multiple_of(320) {
+                    color += glam::Vec3::splat(46.0 * dark);
+                }
             }
             let angle = dir.dot(sun).clamp(-1.0, 1.0).acos();
             if angle < SUN_GLOW {
                 let core = (1.0 - (angle / SUN_CORE).min(1.0)).powf(0.6);
-                let halo = (1.0 - angle / SUN_GLOW).powf(2.2) * 0.45;
+                let halo = (1.0 - angle / SUN_GLOW).powf(2.2) * 0.48;
                 color = color.lerp(glam::Vec3::new(255.0, 238.0, 200.0), (core + halo).min(1.0));
             }
             for (center, radius, squash) in [
                 (PHOBOS_DIR, PHOBOS_RADIUS, 0.8),
                 (DEIMOS_DIR, DEIMOS_RADIUS, 1.0),
             ] {
+                // Soft dusty aureole around Phobos so it reads cleanly against dusk.
+                let m_ang = dir.dot(center.normalize()).clamp(-1.0, 1.0).acos();
+                if m_ang < radius * 2.2 {
+                    let aura = (1.0 - m_ang / (radius * 2.2)).powf(2.0) * 0.16;
+                    color = color.lerp(glam::Vec3::new(170.0, 146.0, 132.0), aura);
+                }
                 // Moons keep the on-screen look they had as raw texels.
                 if let Some(lit) = moon(dir, center, radius, squash, sun) {
                     color = shown(lit);

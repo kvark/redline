@@ -103,6 +103,17 @@ impl Boxes {
         }
     }
 
+    /// Double-sided triangular flag.
+    pub(crate) fn pennant(&mut self, a: glam::Vec3, b: glam::Vec3, c: glam::Vec3) {
+        let n = (b - a).cross(c - a).normalize_or_zero();
+        for (normal, tri) in [(n, [a, b, c]), (-n, [a, c, b])] {
+            let base = self.positions.len() as u32;
+            self.positions.extend(tri.map(|p| p.to_array()));
+            self.normals.extend([normal.to_array(); 3]);
+            self.indices.extend([base, base + 1, base + 2]);
+        }
+    }
+
     pub(crate) fn finish(
         self,
         name: &str,

@@ -221,6 +221,23 @@ pub fn build(s: Stance) -> (Vec<Tri>, Frame) {
         [0.27 + lift, 0.37 + lift],
         [r + 0.128, r + 0.122],
     );
+    // Dorsal shark fin running from the airbox back toward the rear wing.
+    #[rustfmt::skip]
+    let fin_profile = [
+        (r - 0.10, 0.25 + lift, 0.35 + lift),
+        (r - 0.28, 0.23 + lift, 0.39 + lift),
+        (r - 0.44, 0.20 + lift, 0.33 + lift),
+    ];
+    let fin_rings: Vec<_> = fin_profile
+        .iter()
+        .map(|&(z, y0, y1)| rect(-0.016, 0.016, y0, y1, z))
+        .collect();
+    loft(&mut out, Paint, &fin_rings);
+    let fin_crest: Vec<_> = fin_profile
+        .iter()
+        .map(|&(z, _, y1)| rect(-0.018, 0.018, y1 - 0.014, y1 + 0.008, z))
+        .collect();
+    loft(&mut out, Trim, &fin_crest);
     // Side pods fair over both wheels, bulging at the axles, with a waist between.
     let bulge = |a: f32, up: f32| {
         [
@@ -243,6 +260,37 @@ pub fn build(s: Stance) -> (Vec<Tri>, Frame) {
             .map(|&[z, w, y0, y1, fl]| section(sx * h, z, w, y0, y1, fl))
             .collect();
         loft(&mut out, Paint, &rings);
+        // Sculpted sidepod air intake on the forward shoulder + dorsal seam.
+        let iz = (f + r) * 0.5 + 0.22;
+        let [iw, iy0, iy1, _] = [1, 2, 3, 4].map(|i| at(&pods, iz)[i]);
+        let ix = sx * h;
+        let intake_lip = [iz + 0.05, iz - 0.08].map(|z| {
+            rect(
+                ix - iw * 0.58,
+                ix + iw * 0.58,
+                iy0 + (iy1 - iy0) * 0.38,
+                iy1 - 0.01,
+                z,
+            )
+        });
+        loft(&mut out, Trim, &intake_lip);
+        slab(
+            &mut out,
+            Vent,
+            [ix - iw * 0.46, ix + iw * 0.46],
+            [iy0 + (iy1 - iy0) * 0.44, iy1 - 0.025],
+            [iz + 0.056, iz + 0.044],
+        );
+        for z in [f - 0.22, (f + r) * 0.5, r + 0.22] {
+            let [pw, _, py1, _] = [1, 2, 3, 4].map(|i| at(&pods, z)[i]);
+            slab(
+                &mut out,
+                Vent,
+                [ix - pw * 0.42, ix + pw * 0.42],
+                [py1 + 0.003, py1 + 0.009],
+                [z, z - 0.014],
+            );
+        }
         // Gills on the rear pod wall.
         for z in [r - 0.1, r - 0.19, r - 0.28] {
             let [w, y0, y1, _] = [1, 2, 3, 4].map(|i| at(&pods, z)[i]);
@@ -269,9 +317,26 @@ pub fn build(s: Stance) -> (Vec<Tri>, Frame) {
                 .collect::<Vec<_>>()
         });
         loft(&mut out, Trim, &rings);
-        // Glowing exhaust nozzles in a flare halo.
+        // Rear wing endplate tail-light bar in the team glow colour.
+        let lx = [sx * wx - 0.012, sx * wx + 0.012];
+        slab(
+            &mut out,
+            Glow,
+            [lx[0].min(lx[1]), lx[0].max(lx[1])],
+            [wy - 0.01, wy + 0.16],
+            [r - 0.70, r - 0.735],
+        );
+        // Dark outer exhaust shroud framing the glowing inner thruster core.
         let x = sx * nx;
-        let nozzle = [r - 0.7, r - 0.82].map(|z| disc(x, 0.07, z, nr, 8));
+        let shroud = [
+            disc(x, 0.07, r - 0.66, nr * 1.24, 8),
+            disc(x, 0.07, r - 0.79, nr * 1.12, 8),
+        ];
+        loft(&mut out, Trim, &shroud);
+        let nozzle = [
+            disc(x, 0.07, r - 0.72, nr * 0.92, 8),
+            disc(x, 0.07, r - 0.835, nr * 0.78, 8),
+        ];
         loft(&mut out, Glow, &nozzle);
         let (a, b) = (
             disc(x, 0.07, r - 0.82, nr, 8),
@@ -337,6 +402,11 @@ pub fn build(s: Stance) -> (Vec<Tri>, Frame) {
     let ramp = [(r - 0.45, -0.12, -0.05), (r - 0.9, -0.04, 0.01)]
         .map(|(z, y0, y1)| rect(-c * 0.7, c * 0.7, y0, y1, z));
     loft(&mut out, Trim, &ramp);
+    for dx in [-c * 0.45, 0.0, c * 0.45] {
+        let strake = [(r - 0.50, -0.12, -0.04), (r - 0.88, -0.07, 0.01)]
+            .map(|(z, y0, y1)| rect(dx - 0.012, dx + 0.012, y0, y1, z));
+        loft(&mut out, Trim, &strake);
+    }
     let frame = Frame {
         nose_z: f + 0.95,
         length: f + 0.95 - (r - 0.75),

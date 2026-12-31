@@ -50,6 +50,7 @@ mod split;
 mod synth;
 mod trace;
 mod trackside;
+mod trackside_life;
 mod vehicle;
 
 use game::{Game, QuitEvent};

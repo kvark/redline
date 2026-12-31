@@ -108,6 +108,41 @@ pub fn trail_gate(step: u32, id: usize) -> bool {
 }
 
 /// CPU ledger of live particles: bursts expire `life` after emission.
+/// Sparse wind-blown Martian dust motes drifting across the circuit.
+pub const WIND_POOL: u32 = 128;
+pub const WIND_LIFE_MAX: f32 = 1.8;
+const WIND_GATE: u32 = 6;
+
+pub fn wind_effect() -> blade_particle::ParticleEffect {
+    blade_particle::ParticleEffect {
+        capacity: WIND_POOL,
+        emitter: blade_particle::Emitter {
+            rate: 0.0,
+            burst_count: 0,
+            shape: blade_particle::EmitterShape::Sphere { radius: 0.8 },
+            cone_angle: 0.06,
+        },
+        particle: blade_particle::ParticleConfig {
+            life: [1.0, WIND_LIFE_MAX],
+            speed: [1.5, 3.0],
+            scale: [0.28, 0.48],
+            color: blade_particle::ColorConfig::Solid([164, 98, 66, 90]),
+        },
+    }
+}
+
+/// Particles are unlit, so dim them away from the sun.
+pub fn wind_color(up: glam::Vec3) -> blade_particle::ColorConfig {
+    let day = ((up.dot(crate::planet::SUN_DIRECTION.normalize()) + 0.1) / 0.4).clamp(0.0, 1.0);
+    let dim = 0.40 + 0.60 * day;
+    let [r, g, b] = [164.0, 98.0, 66.0].map(|c| (c * dim) as u8);
+    blade_particle::ColorConfig::Solid([r, g, b, (175.0 - 25.0 * day) as u8])
+}
+
+pub fn wind_gate(step: u32) -> bool {
+    step.is_multiple_of(WIND_GATE)
+}
+
 pub struct Ledger {
     pool: u32,
     life: f32,

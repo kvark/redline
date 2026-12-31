@@ -36,6 +36,7 @@ use crate::speed_fx;
 use crate::split;
 use crate::trace;
 use crate::trackside;
+use crate::trackside_life;
 use crate::vehicle;
 use crate::vehicle::Isometry;
 
@@ -71,6 +72,7 @@ pub struct Game {
     boost_pads: Vec<boost_pad::Pad>,
     spawn: Isometry,
     world_handles: Vec<blade_engine::ObjectHandle>,
+    trackside_life: trackside_life::TracksideLife,
     in_menu: bool,
     menu_vehicle: menu::VehicleId,
     menu_map: menu::MapId,
@@ -83,8 +85,10 @@ pub struct Game {
     dust: usize,
     /// Fixed-pool rust plumes from ribbon-edge running and scrubs.
     edge_dust: usize,
+    wind_dust: usize,
     dust_ledger: edge_dust::Ledger,
     trail_ledger: edge_dust::Ledger,
+    wind_ledger: edge_dust::Ledger,
     /// Fixed physics steps taken; gates edge-dust emission deterministically.
     step_index: u32,
     speed_surge: speed_fx::Surge,
@@ -239,7 +243,7 @@ impl Game {
         engine.create_environment_map("mars-sky", sky_w, sky_h, &mars_sky::sky(sky_w, sky_h));
 
         let active_map = menu::MapId::MarsClassic;
-        let (planet, planet_cfg, world_handles, spawn, race, boost_pads) =
+        let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut engine, &assets, active_map);
 
         let veh_config: config::Vehicle =
@@ -258,6 +262,7 @@ impl Game {
 
         let dust = engine.create_particle_system("wheel-trail", &edge_dust::trail_effect());
         let edge_dust = engine.create_particle_system("edge-dust", &edge_dust::effect());
+        let wind_dust = engine.create_particle_system("wind-dust", &edge_dust::wind_effect());
 
         log::info!(
             "drivers ready: player + {} AI (script={:?}, menu={})",
@@ -321,6 +326,7 @@ impl Game {
             boost_pads,
             spawn,
             world_handles,
+            trackside_life,
             in_menu,
             menu_vehicle,
             menu_map: active_map,
@@ -332,8 +338,10 @@ impl Game {
             steer_right: false,
             dust,
             edge_dust,
+            wind_dust,
             dust_ledger: edge_dust::Ledger::default(),
             trail_ledger: edge_dust::Ledger::new(edge_dust::TRAIL_POOL, edge_dust::TRAIL_LIFE_MAX),
+            wind_ledger: edge_dust::Ledger::new(edge_dust::WIND_POOL, edge_dust::WIND_LIFE_MAX),
             step_index: 0,
             speed_surge: speed_fx::Surge::default(),
             dust_bursts: Vec::new(),
@@ -374,12 +382,13 @@ impl Game {
             self.engine.remove_object(handle);
         }
         let assets = assets_dir();
-        let (planet, planet_cfg, world_handles, spawn, race, boost_pads) =
+        let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut self.engine, &assets, map);
         self.boost_pads = boost_pads;
         self.planet = planet;
         self.planet_cfg = planet_cfg;
         self.world_handles = world_handles;
+        self.trackside_life = trackside_life;
         self.spawn = spawn;
         self.race = race;
         self.track_spacing = track_spacing(&self.planet.track);
@@ -549,6 +558,8 @@ impl Game {
                 racer.apply(&mut self.engine, vehicle, alpha);
             }
         }
+        self.trackside_life
+            .animate(&mut self.engine, self.sim_time + alpha * PHYSICS_DT);
     }
 
     fn step_physics(&mut self, dt: f32) {
@@ -680,6 +691,7 @@ impl Game {
         }
         self.emit_edge_dust();
         self.emit_dust();
+        self.emit_wind_dust();
         self.listen(drive_locked);
         if !drive_locked {
             self.record_sample(&pose, linear, angular, forward_speed, lateral_speed);
@@ -890,6 +902,38 @@ impl Game {
         if let Some(system) = self.engine.particle_system_mut(self.edge_dust) {
             system.axis = player_up.into();
         }
+    }
+
+    fn emit_wind_dust(&mut self) {
+        if !edge_dust::wind_gate(self.step_index) {
+            return;
+        }
+        let granted = self.wind_ledger.reserve(self.sim_time, 3);
+        if granted == 0 {
+            return;
+        }
+        let pose = self.vehicle.pose(&self.engine);
+        let track = &self.planet.track;
+        let (index, _) = planet::track_progress(pose.position, track);
+        let k = self.step_index as usize / 6;
+        // One spread burst per gate; successive bursts cover the ribbon width.
+        let sample = track[(index + (k * 5) % 11) % track.len()];
+        let up = sample.normal;
+        let side = up.cross(sample.tangent).normalize_or_zero();
+        let lateral = (((k * 3) % 7) as f32 / 6.0 - 0.5) * self.planet.track_width;
+        let dir = (sample.position + side * lateral).normalize_or_zero();
+        let height = 0.75 + 0.12 * (k % 3) as f32;
+        let at = dir * (sample.position.length() + height);
+        let lean = ((k % 5) as f32 - 2.0) * 0.25;
+        let wind = (side + sample.tangent * lean)
+            .reject_from(up)
+            .normalize_or_zero();
+        if let Some(system) = self.engine.particle_system_mut(self.wind_dust) {
+            system.axis = wind.into();
+            system.effect.particle.color = edge_dust::wind_color(up);
+        }
+        self.engine
+            .particle_burst(self.wind_dust, granted, at.into());
     }
 
     fn update_vehicle_controls(&mut self, dt: f32) {
@@ -1704,6 +1748,7 @@ fn populate_world(
     planet::GeneratedPlanet,
     config::Planet,
     Vec<blade_engine::ObjectHandle>,
+    trackside_life::TracksideLife,
     Isometry,
     race::Race,
     Vec<boost_pad::Pad>,
@@ -1877,9 +1922,26 @@ fn populate_world(
         objects_started.elapsed().as_secs_f32() * 1e3
     );
 
+    let trackside_life = trackside_life::spawn(
+        engine,
+        assets,
+        &generated,
+        &planet,
+        planet_cfg,
+        race_cfg.checkpoint_count,
+    );
+    world_handles.extend(trackside_life.handles());
     let spawn = vehicle::Vehicle::spawn_pose(&planet.track, vehicle::SPAWN_HOVER);
     let race = race::Race::new(&planet.track, race_cfg);
-    (planet, planet_cfg, world_handles, spawn, race, boost_pads)
+    (
+        planet,
+        planet_cfg,
+        world_handles,
+        trackside_life,
+        spawn,
+        race,
+        boost_pads,
+    )
 }
 
 fn spawn_props(
