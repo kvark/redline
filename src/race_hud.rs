@@ -15,6 +15,8 @@ const SPEED_MAX: f32 = 40.0;
 
 /// Everything the HUD shows for one frame.
 pub struct HudView {
+    /// Seconds since this race started, for the opening menu hint.
+    pub hint_time: f32,
     pub speed: f32,
     pub boost: f32,
     pub place: usize,
@@ -253,6 +255,19 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
         10.0 * s,
         if boost > 0.01 { CYAN } else { DIM },
     );
+
+    // Faint menu hint for the first few seconds of each race.
+    let hint = ((7.0 - v.hint_time) / 2.0).clamp(0.0, 1.0);
+    if hint > 0.0 {
+        text(
+            p,
+            pos2(rect.center().x, rect.bottom() - 18.0 * s),
+            Align2::CENTER_BOTTOM,
+            "Tab · menu",
+            15.0 * s,
+            Color32::from_rgba_unmultiplied(214, 206, 200, (150.0 * hint) as u8),
+        );
+    }
 
     // Edge warning: amber, only while off the ribbon.
     if v.off_track > 0.0 {
