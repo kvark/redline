@@ -932,6 +932,7 @@ impl Game {
         let delta = self.ghost_split().filter(|_| self.race.best_lap.is_some());
         let query = planet::query_track(pose.position, &self.planet.track);
         let view = crate::race_hud::HudView {
+            hint_time: self.race.time,
             speed: glam::Vec3::from(lin).length(),
             boost: self.vehicle.boost_intensity().max(self.launch_thrust()),
             place: self.live_place(),
@@ -967,7 +968,7 @@ impl Game {
         let s = (rect.height() / 720.0).clamp(0.6, 2.0);
         let size = egui::vec2(176.0, 150.0) * s;
         let map_rect = egui::Rect::from_min_size(
-            rect.right_bottom() - size - egui::vec2(14.0, 14.0) * s,
+            rect.right_bottom() - size - egui::vec2(32.0, 30.0) * s,
             size,
         );
         let rivals = self
