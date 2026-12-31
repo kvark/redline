@@ -1605,6 +1605,9 @@ fn parse_cli() -> Cli {
             "championship" => {
                 cli.championship = championship::web_opt_in(pair);
             }
+            "map" => {
+                cli.map = menu::MapId::from_key(value);
+            }
             _ => {}
         }
     }
