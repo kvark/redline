@@ -100,7 +100,7 @@ pub fn draw(
     let gate_color = GATE;
     let return_color = RETURN;
     let painter = painter.with_clip_rect(rect);
-    painter.rect_filled(rect, 6.0, egui::Color32::from_black_alpha(205));
+    painter.rect_filled(rect, 6.0, egui::Color32::from_black_alpha(246));
     painter.rect_stroke(
         rect,
         6.0,

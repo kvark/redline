@@ -968,7 +968,7 @@ impl Game {
         let s = (rect.height() / 720.0).clamp(0.6, 2.0);
         let size = egui::vec2(176.0, 150.0) * s;
         let map_rect = egui::Rect::from_min_size(
-            rect.right_bottom() - size - egui::vec2(32.0, 30.0) * s,
+            rect.right_bottom() - size - egui::vec2(26.0, 24.0) * s,
             size,
         );
         let rivals = self
