@@ -116,7 +116,8 @@ pub struct Game {
     launch: Option<launch::Start>,
     /// Live time gaps for the leader split and the results classification.
     gap_timer: split::GapTimer,
-    hud_splits: crate::race_hud::Splits,
+    /// In-memory laps for the HUD when no ghost session records them.
+    hud_lapper: ghost::Lapper,
     /// Races started this session; varies AI launches between rematches.
     race_seed: u32,
     /// `--freeze-at`: hold the sim at this time so captures share one pose.
@@ -366,7 +367,7 @@ impl Game {
             launch: wants_lights(cli.script, cli.smoke_frames)
                 .then(|| launch::Start::new(ai_count, 0)),
             gap_timer: split::GapTimer::default(),
-            hud_splits: crate::race_hud::Splits::default(),
+            hud_lapper: ghost::Lapper::new(active_map.key(), spacing * planet.track.len() as f32),
             race_seed: 0,
             freeze_at: cli.freeze_at,
             frame_ms: Vec::new(),
@@ -453,6 +454,8 @@ impl Game {
         let lap_len = self.track_spacing * self.planet.track.len() as f32;
         if let Some(session) = self.ghost.as_mut() {
             session.begin(self.active_map.key(), lap_len);
+        } else {
+            self.hud_lapper = ghost::Lapper::new(self.active_map.key(), lap_len);
         }
         self.window.set_title(&format!(
             "Redline — {} / {}",
@@ -1134,6 +1137,15 @@ impl Game {
     /// Record the player's lap on the ribbon odometer (read-only for the sim).
     fn tick_ghost(&mut self, dt: f32) {
         let Some(session) = self.ghost.as_mut() else {
+            // Reuse the distance already measured for the race stats.
+            // Only timing and distance are read back; the pose is not replayed.
+            let d = self.race_stats.distances().first().copied().unwrap_or(0.0);
+            self.hud_lapper.tick(
+                d,
+                (glam::Vec3::ZERO, glam::Quat::IDENTITY, false),
+                !self.race.finished,
+                dt,
+            );
             return;
         };
         let pose = self.vehicle.pose(&self.engine);
@@ -1149,15 +1161,16 @@ impl Game {
         }
     }
 
-    /// Seconds behind (+) / ahead of (−) the ghost at the player's spot on the lap.
-    #[allow(dead_code)]
+    /// Seconds behind (+) / ahead of (−) this race's best lap at the player's spot.
     fn ghost_split(&self) -> Option<f32> {
-        let session = self.ghost.as_ref()?;
-        let lapper = &session.lapper;
+        let lapper = match self.ghost.as_ref() {
+            Some(session) => &session.lapper,
+            None => &self.hud_lapper,
+        };
         if self.in_menu || !lapper.running() {
             return None;
         }
-        session.playing.as_ref()?.split(lapper.clock(), lapper.s())
+        lapper.best.as_ref()?.split(lapper.clock(), lapper.s())
     }
 
     /// Move the hologram to the ghost's pose this lap; parked inside the planet otherwise.

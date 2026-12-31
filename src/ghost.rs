@@ -57,7 +57,6 @@ impl Ghost {
     }
 
     /// When the ghost reached `s` metres into the lap; None past its line.
-    #[allow(dead_code)]
     pub fn time_at(&self, s: f32) -> Option<f32> {
         let first = self.frames.first()?;
         if s <= first.s {
@@ -83,19 +82,8 @@ impl Ghost {
     }
 
     /// Seconds behind (+) or ahead of (−) the ghost at `s` metres, `clock` into the lap.
-    #[allow(dead_code)]
     pub fn split(&self, clock: f32, s: f32) -> Option<f32> {
         Some(clock - self.time_at(s.max(0.0))?)
-    }
-}
-
-/// "+0.4s" behind the ghost, "-0.3s" ahead of it (same style as the leader split).
-#[allow(dead_code)]
-pub fn split_text(gap: f32) -> String {
-    if gap >= 0.0 {
-        format!("+{gap:.1}s")
-    } else {
-        format!("-{:.1}s", -gap)
     }
 }
 
@@ -146,7 +134,6 @@ impl Lapper {
     }
 
     /// Metres into the current lap.
-    #[allow(dead_code)]
     pub fn s(&self) -> f32 {
         self.s
     }
@@ -674,8 +661,6 @@ mod tests {
         assert!((gap - 0.4).abs() < 0.03, "gap {gap}");
         let ahead = g.split(1.0, 30.0).unwrap();
         assert!((ahead + 0.5).abs() < 0.03, "ahead {ahead}");
-        assert_eq!(split_text(gap), "+0.4s");
-        assert_eq!(split_text(-0.26), "-0.3s");
         // Near the line it finishes at the lap time; beyond the lap, no split.
         assert!((g.time_at(LEN).unwrap() - g.lap_time).abs() < 0.02);
         assert!(g.split(9.0, LEN + 5.0).is_none());

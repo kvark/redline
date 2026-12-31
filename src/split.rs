@@ -77,18 +77,6 @@ impl GapTimer {
         ids
     }
 
-    /// `racer`'s split: behind the leader, or clear of P2 when leading.
-    #[allow(dead_code)]
-    pub fn split(&self, racer: usize) -> Option<Split> {
-        let order = self.order();
-        let leader = *order.first()?;
-        if leader == racer {
-            self.gap(racer, *order.get(1)?).map(Split::Leading)
-        } else {
-            self.gap(leader, racer).map(Split::Behind)
-        }
-    }
-
     /// Each racer from leader to last, with its gap to the leader.
     pub fn standings(&self) -> Vec<(usize, f32)> {
         let order = self.order();
@@ -131,21 +119,14 @@ mod tests {
     }
 
     #[test]
-    fn split_flips_to_lead_over_p2() {
+    fn standings_order_leader_and_gap() {
         let timer = drive(5.0);
-        let Some(Split::Leading(lead)) = timer.split(0) else {
-            panic!("racer 0 should lead");
-        };
-        assert!((lead - 1.0).abs() < 0.03);
-        let Some(Split::Behind(behind)) = timer.split(1) else {
-            panic!("racer 1 should trail");
-        };
-        assert!((behind - 1.0).abs() < 0.03);
-        assert_eq!(Split::Behind(0.84).text(), "+0.8s");
-        assert_eq!(Split::Leading(1.25).text(), "-1.2s");
         let standings = timer.standings();
         assert_eq!(standings[0], (0, 0.0));
         assert_eq!(standings[1].0, 1);
+        assert!((standings[1].1 - 1.0).abs() < 0.03);
+        assert_eq!(Split::Behind(0.84).text(), "+0.8s");
+        assert_eq!(Split::Leading(1.25).text(), "-1.2s");
     }
 
     #[test]
@@ -156,7 +137,7 @@ mod tests {
         timer.observe(&[1.5, 3.0], 0.5);
         // Racer 0 reached 1 m (racer 1 passed it at clock 0.5) at clock 1.0.
         assert!((timer.gap(1, 0).unwrap() - 0.5).abs() < 1e-5);
-        assert_eq!(timer.split(0), Some(Split::Behind(0.5)));
-        assert!(GapTimer::default().split(0).is_none());
+        assert_eq!(timer.gap(1, 0), Some(0.5));
+        assert!(GapTimer::default().order().is_empty());
     }
 }

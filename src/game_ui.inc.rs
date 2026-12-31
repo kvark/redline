@@ -217,6 +217,8 @@ impl Game {
         self.race.reset();
         if let Some(session) = self.ghost.as_mut() {
             session.lapper.restart();
+        } else {
+            self.hud_lapper.restart();
         }
         self.lap_callout = None;
         self.race_results = None;
@@ -873,13 +875,9 @@ impl Game {
         let ctx = ui.ctx();
         let rect = ctx.content_rect();
         let pose = self.vehicle.pose(&self.engine);
-        let (_, progress) = planet::track_progress(pose.position, &self.planet.track);
         let (lin, _) = self.engine.get_velocity(self.vehicle.body_handle);
         let lap_time = self.race.current_lap_time();
-        let delta = self
-            .hud_splits
-            .observe(self.race.lap, lap_time, progress)
-            .filter(|_| self.race.best_lap.is_some());
+        let delta = self.ghost_split().filter(|_| self.race.best_lap.is_some());
         let query = planet::query_track(pose.position, &self.planet.track);
         let view = crate::race_hud::HudView {
             speed: glam::Vec3::from(lin).length(),

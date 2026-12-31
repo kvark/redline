@@ -12,8 +12,6 @@ const DIM: Color32 = Color32::from_rgb(214, 206, 200);
 const TRACK: Color32 = Color32::from_rgba_premultiplied(10, 8, 14, 160);
 /// Speed (m/s) at the end of the arc.
 const SPEED_MAX: f32 = 40.0;
-/// Lap-progress buckets holding the best lap's split times.
-const BUCKETS: usize = 48;
 
 /// Everything the HUD shows for one frame.
 pub struct HudView {
@@ -270,6 +268,41 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
     }
 }
 
+/// Soft round glow that fades to transparent, with no hard disc edge.
+fn warm_glow(mesh: &mut egui::Mesh, c: Pos2, radius: f32, tint: [u8; 3], alpha: f32) {
+    const SEGMENTS: u32 = 24;
+    let rings = [
+        (0.0, 1.0),
+        (0.18, 0.55),
+        (0.4, 0.24),
+        (0.7, 0.07),
+        (1.0, 0.0),
+    ];
+    let base = mesh.vertices.len() as u32;
+    let n = rings.len() as u32;
+    for k in 0..SEGMENTS {
+        let a = k as f32 / SEGMENTS as f32 * std::f32::consts::TAU;
+        let dir = vec2(a.cos(), a.sin());
+        for &(r, weight) in &rings {
+            let color = Color32::from_rgba_unmultiplied(
+                tint[0],
+                tint[1],
+                tint[2],
+                (alpha * weight).round() as u8,
+            );
+            mesh.colored_vertex(c + dir * (radius * r), color);
+        }
+    }
+    for k in 0..SEGMENTS {
+        let c0 = base + k * n;
+        let c1 = base + ((k + 1) % SEGMENTS) * n;
+        for i in 0..n - 1 {
+            mesh.add_triangle(c0 + i, c0 + i + 1, c1 + i + 1);
+            mesh.add_triangle(c0 + i, c1 + i + 1, c1 + i);
+        }
+    }
+}
+
 /// Subtle glare and lens flare when the camera faces the sun.
 /// `sun_view` is the sun direction in view space (camera looks down -Z).
 /// The chase camera usually keeps the high sun above the frame, so the glare
@@ -299,87 +332,23 @@ pub fn draw_sun(p: &Painter, rect: Rect, sun_view: glam::Vec3, cam_up_dot_sun: f
     ny = ny.clamp(-0.82, 0.82);
     let sun = rect.center() + vec2(nx, -ny) * rect.height() * 0.5;
     let h = rect.height();
-    for (radius, a) in [(0.07, 150.0), (0.15, 80.0), (0.28, 36.0), (0.46, 14.0)] {
-        p.circle_filled(
-            sun,
-            h * radius,
-            Color32::from_rgba_unmultiplied(255, 214, 160, (a * k) as u8),
-        );
-    }
+    let mut mesh = egui::Mesh::default();
+    warm_glow(&mut mesh, sun, h * 0.40, [255, 190, 112], 150.0 * k);
     let centre = rect.center();
     for (t, radius, tint) in [
-        (0.35, 0.018, [255, 230, 190]),
-        (0.7, 0.035, [255, 190, 140]),
-        (1.25, 0.05, [190, 170, 255]),
-        (1.6, 0.025, [255, 220, 170]),
+        (0.35, 0.012, [255, 204, 132]),
+        (0.7, 0.018, [255, 176, 96]),
+        (1.25, 0.020, [255, 190, 120]),
+        (1.6, 0.010, [255, 212, 144]),
     ] {
         let at = sun + (centre - sun) * t;
-        p.circle_filled(
-            at,
-            h * radius,
-            Color32::from_rgba_unmultiplied(tint[0], tint[1], tint[2], (78.0 * k) as u8),
-        );
-        p.circle_stroke(
-            at,
-            h * radius,
-            Stroke::new(
-                1.0_f32,
-                Color32::from_rgba_unmultiplied(tint[0], tint[1], tint[2], (90.0 * k) as u8),
-            ),
-        );
+        warm_glow(&mut mesh, at, h * radius, tint, 120.0 * k);
     }
+    p.add(Shape::mesh(mesh));
     let streak = Rect::from_center_size(sun, vec2(h * 0.75, h * 0.007));
     p.rect_filled(
         streak,
         h * 0.003,
-        Color32::from_rgba_unmultiplied(255, 226, 190, (100.0 * k) as u8),
+        Color32::from_rgba_unmultiplied(255, 200, 128, (70.0 * k) as u8),
     );
-}
-
-/// Best-lap split profile: the lap clock at each progress bucket.
-pub struct Splits {
-    lap: u32,
-    clock: f32,
-    current: Vec<f32>,
-    best: Vec<f32>,
-    next: usize,
-}
-
-impl Default for Splits {
-    fn default() -> Self {
-        Self {
-            lap: 0,
-            clock: 0.0,
-            current: vec![f32::NAN; BUCKETS],
-            best: Vec::new(),
-            next: 0,
-        }
-    }
-}
-
-impl Splits {
-    /// Feed the lap counter, lap clock and lap progress (0..1) each frame.
-    /// Returns the live delta to the best lap at this progress, if known.
-    pub fn observe(&mut self, lap: u32, clock: f32, progress: f32) -> Option<f32> {
-        if lap != self.lap || clock + 0.05 < self.clock {
-            if self.lap != 0 && clock + 0.05 < self.clock {
-                let total = self.clock;
-                if self.best.is_empty() || total < *self.best.last().unwrap_or(&f32::MAX) {
-                    self.best = self.current.clone();
-                    self.best.push(total);
-                }
-            }
-            self.current = vec![f32::NAN; BUCKETS];
-            self.next = 0;
-            self.lap = lap;
-        }
-        self.clock = clock;
-        let bucket = ((progress.clamp(0.0, 0.9999)) * BUCKETS as f32) as usize;
-        while self.next <= bucket && self.next < BUCKETS {
-            self.current[self.next] = clock;
-            self.next += 1;
-        }
-        let reference = *self.best.get(bucket)?;
-        reference.is_finite().then_some(clock - reference)
-    }
 }
