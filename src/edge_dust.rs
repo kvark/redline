@@ -151,9 +151,11 @@ pub fn color_for(
             c[1] = (v as f32 * 0.88) as u8;
             c[2] = v;
         };
-        match &mut color {
-            blade_particle::ColorConfig::Solid(c) => grey(c),
-            blade_particle::ColorConfig::Palette(colors) => colors.iter_mut().for_each(grey),
+        match color {
+            blade_particle::ColorConfig::Solid(ref mut c) => grey(c),
+            blade_particle::ColorConfig::Palette(ref mut colors) => {
+                colors.iter_mut().for_each(grey)
+            }
         }
     }
     color

@@ -72,7 +72,7 @@ fn encode_exr(width: u32, height: u32, pixels: &[[u8; 4]]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&[0x76, 0x2f, 0x31, 0x01, 2, 0, 0, 0]);
     let mut channels = Vec::new();
-    for name in [b'B', b'G', b'R'] {
+    for &name in b"BGR" {
         channels.extend_from_slice(&[name, 0]);
         channels.extend_from_slice(&2u32.to_le_bytes()); // 32-bit float
         channels.extend_from_slice(&[0; 4]);
