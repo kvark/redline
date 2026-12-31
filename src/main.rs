@@ -40,6 +40,7 @@ mod mars_sky;
 mod menu;
 mod planet;
 mod race;
+mod race_hud;
 mod race_stats;
 mod racecraft;
 mod racer;

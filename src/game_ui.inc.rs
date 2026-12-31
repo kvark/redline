@@ -217,6 +217,8 @@ impl Game {
         self.race.reset();
         if let Some(session) = self.ghost.as_mut() {
             session.lapper.restart();
+        } else {
+            self.hud_lapper.restart();
         }
         self.lap_callout = None;
         self.race_results = None;
@@ -271,6 +273,7 @@ impl Game {
                 // Explicit layers: lines on Background, BOOST on Foreground.
                 self.populate_speed_lines(egui_ctx);
                 self.populate_boost_indicator(egui_ctx);
+                self.populate_race_hud(egui_ctx);
             }
         });
 
@@ -825,94 +828,7 @@ impl Game {
         }
         ui.separator();
         let pose = self.vehicle.pose(&self.engine);
-        let (_cp, progress) = planet::track_progress(pose.position, &self.planet.track);
-        let place = self.live_place();
-        let field = self.field_size();
-        ui.label(
-            egui::RichText::new(format!("P{place} / {field}"))
-                .size(26.0)
-                .strong()
-                .color(egui::Color32::from_rgb(120, 255, 140)),
-        );
-        if let Some(split) = self.gap_timer.split(0) {
-            let color = match split {
-                split::Split::Leading(_) => egui::Color32::from_rgb(120, 255, 140),
-                split::Split::Behind(_) => egui::Color32::from_rgb(255, 200, 90),
-            };
-            ui.label(
-                egui::RichText::new(format!("{}  {}", split.text(), split.reference()))
-                    .size(20.0)
-                    .strong()
-                    .color(color),
-            );
-        }
-        if let Some(gap) = self.ghost_split() {
-            let color = if gap < 0.0 {
-                egui::Color32::from_rgb(120, 255, 140)
-            } else {
-                egui::Color32::from_rgb(255, 200, 90)
-            };
-            ui.label(
-                egui::RichText::new(format!("{}  vs ghost", ghost::split_text(gap)))
-                    .size(20.0)
-                    .strong()
-                    .color(color),
-            );
-        }
-        if let Some(lap) = self.ghost.as_ref().and_then(|g| g.playing.as_ref()) {
-            ui.colored_label(GHOST_CYAN, format!("Ghost  {}", format_time(lap.lap_time)));
-        }
-        ui.label(
-            egui::RichText::new(format!(
-                "LAP {} / {}",
-                self.race.lap, self.race.laps_to_win
-            ))
-            .size(22.0)
-            .strong(),
-        );
-        if self.race.lap >= self.race.laps_to_win && !self.race.finished {
-            ui.colored_label(egui::Color32::from_rgb(255, 90, 90), "FINAL LAP");
-        }
-        ui.label(format!(
-            "Sector {} / {}   {:.0}%   r={:.0}m",
-            self.race.sector(),
-            self.race.sector_count(),
-            progress * 100.0,
-            self.planet.radius
-        ));
-        ui.label(format!(
-            "Sec   {}",
-            format_time(self.race.current_sector_time())
-        ));
-        if let Some(best_sec) = self.race.best_sector {
-            ui.label(
-                egui::RichText::new(format!("Best sec  {}", format_time(best_sec)))
-                    .color(egui::Color32::from_rgb(200, 120, 255)),
-            );
-        }
-        ui.label(format!("Lap   {}", format_time(self.race.current_lap_time())));
-        if let Some(best) = self.race.best_lap {
-            ui.label(format!("Best  {}", format_time(best)));
-        }
-        if let Some(last) = self.race.last_lap_time {
-            ui.label(format!("Last  {}", format_time(last)));
-        }
-        ui.label(format!("Race  {}", format_time(self.race.time)));
-        ui.label(format!("Opponents  {}", self.ai_drivers.len()));
-        if self.race.finished {
-            ui.colored_label(egui::Color32::LIGHT_GREEN, "Circuit complete");
-        }
-        let (lin, _) = self.engine.get_velocity(self.vehicle.body_handle);
-        ui.label(format!("Speed {:.0} m/s", glam::Vec3::from(lin).length()));
         let query = planet::query_track(pose.position, &self.planet.track);
-        let off = planet::off_track_distance(&query, self.planet.track_width);
-        if off > 0.0 {
-            ui.colored_label(
-                egui::Color32::from_rgb(220, 160, 90),
-                format!("Off course  {off:.1}m"),
-            );
-        }
-        ui.separator();
         crate::route_map::show(ui, &pose, &self.planet, &self.race, &query);
         if self.countdown_locks_drive() {
             ui.colored_label(
@@ -953,6 +869,49 @@ impl Game {
                 self.respawn();
             }
         });
+    }
+
+    fn populate_race_hud(&mut self, ui: &egui::Ui) {
+        let ctx = ui.ctx();
+        let rect = ctx.content_rect();
+        let pose = self.vehicle.pose(&self.engine);
+        let (lin, _) = self.engine.get_velocity(self.vehicle.body_handle);
+        let lap_time = self.race.current_lap_time();
+        let delta = self.ghost_split().filter(|_| self.race.best_lap.is_some());
+        let query = planet::query_track(pose.position, &self.planet.track);
+        let view = crate::race_hud::HudView {
+            speed: glam::Vec3::from(lin).length(),
+            boost: self.vehicle.boost_intensity().max(self.launch_thrust()),
+            place: self.live_place(),
+            field: self.field_size(),
+            lap: self.race.lap,
+            laps: self.race.laps_to_win,
+            lap_time,
+            best_lap: self.race.best_lap,
+            delta,
+            off_track: planet::off_track_distance(&query, self.planet.track_width),
+        };
+        let back = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Background,
+            egui::Id::new("sun_fx"),
+        ));
+        if let Some(cam) = self.chase.sample(self.render_alpha()) {
+            let view_rot = glam::Mat4::look_at_rh(cam.eye, cam.target, cam.up);
+            let sun = planet::SUN_DIRECTION.normalize();
+            let sun_view = view_rot.transform_vector3(sun);
+            crate::race_hud::draw_sun(
+                &back,
+                rect,
+                sun_view,
+                cam.eye.normalize_or_zero().dot(sun),
+                self.cam_config.fov + cam.fov_kick,
+            );
+        }
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("race_hud"),
+        ));
+        crate::race_hud::draw_hud(&painter, rect, &view);
     }
 
     fn follow_camera(&mut self) -> blade_engine::FrameCamera {

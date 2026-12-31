@@ -65,14 +65,6 @@ impl Race {
         (self.time - self.lap_start).max(0.0)
     }
 
-    /// Elapsed time on the sector currently in progress (0 until the race starts).
-    pub fn current_sector_time(&self) -> f32 {
-        if !self.started || self.finished {
-            return self.last_sector_time.unwrap_or(0.0);
-        }
-        (self.time - self.sector_start).max(0.0)
-    }
-
     /// 1-based sector index for the gate the player is heading toward.
     pub fn sector(&self) -> usize {
         if self.next_checkpoint == 0 {
@@ -80,10 +72,6 @@ impl Race {
         } else {
             self.next_checkpoint
         }
-    }
-
-    pub fn sector_count(&self) -> usize {
-        self.checkpoints.len()
     }
 
     pub fn update(&mut self, position: glam::Vec3, dt: f32) -> Option<RaceEvent> {
@@ -275,7 +263,7 @@ mod tests {
         };
         let mut race = Race::new(&samples, cfg);
         assert_eq!(race.sector(), 1);
-        assert_eq!(race.sector_count(), 8);
+        assert_eq!(race.checkpoints.len(), 8);
         let gate = race.checkpoints[1];
         race.update(gate, 0.0);
         assert_eq!(race.sector(), 2);
@@ -303,7 +291,7 @@ mod tests {
         for _ in 0..20 {
             assert!(race.update(away, 0.05).is_none());
         }
-        let sector_t = race.current_sector_time();
+        let sector_t = (race.time - race.sector_start).max(0.0);
         assert!((0.95..=1.05).contains(&sector_t), "got {sector_t}");
 
         match race.update(next, 0.0) {

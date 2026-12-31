@@ -87,15 +87,6 @@ impl Ghost {
     }
 }
 
-/// "+0.4s" behind the ghost, "-0.3s" ahead of it (same style as the leader split).
-pub fn split_text(gap: f32) -> String {
-    if gap >= 0.0 {
-        format!("+{gap:.1}s")
-    } else {
-        format!("-{:.1}s", -gap)
-    }
-}
-
 /// Keep `candidate` only if it beats what is stored. Never overwrites a faster lap.
 pub fn keep_faster(stored: &mut Option<Ghost>, candidate: Ghost) -> bool {
     if stored
@@ -670,8 +661,6 @@ mod tests {
         assert!((gap - 0.4).abs() < 0.03, "gap {gap}");
         let ahead = g.split(1.0, 30.0).unwrap();
         assert!((ahead + 0.5).abs() < 0.03, "ahead {ahead}");
-        assert_eq!(split_text(gap), "+0.4s");
-        assert_eq!(split_text(-0.26), "-0.3s");
         // Near the line it finishes at the lap time; beyond the lap, no split.
         assert!((g.time_at(LEN).unwrap() - g.lap_time).abs() < 0.02);
         assert!(g.split(9.0, LEN + 5.0).is_none());
