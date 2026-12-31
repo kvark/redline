@@ -25,8 +25,8 @@ const GANTRY_HEIGHT: f32 = 9.5;
 const GANTRY_GAP: f32 = 3.0;
 const SINK: f32 = 0.5;
 /// Habitat sites (sixty-fourths of the lap, side), shared with the radar dishes.
-/// Open stretches between canyons, in front of the sign boards.
-pub(crate) const HABITATS: [(usize, f32); 3] = [(11, 1.0), (34, -1.0), (47, 1.0)];
+/// Open stretches between canyons, away from nearby signs and light posts.
+pub(crate) const HABITATS: [(usize, f32); 3] = [(9, 1.0), (34, -1.0), (47, 1.0)];
 pub(crate) const HABITAT_GAP: f32 = 6.0;
 /// Grandstand front face past the ribbon edge, tier size, and its reach
 /// (samples either side of the start line).
