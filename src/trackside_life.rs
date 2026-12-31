@@ -194,7 +194,10 @@ pub fn spawn(
     if save_model(&drone_path, &build_drone_meshes()) {
         let model = rel(&drone_path);
         for (idx, &(g, s, h)) in [
+            (0, -1.0, 5.8),
             (3, 1.0, 5.4),
+            (8, -1.0, 5.6),
+            (11, 1.0, 5.2),
             (13, -1.0, 5.5),
         ]
         .iter()
@@ -229,6 +232,7 @@ pub fn spawn(
         for (idx, &(g, s, gap, lift)) in [
             (0, -1.0, 9.6, 3.85),
             (4, 1.0, 8.4, 2.9),
+            (9, -1.0, 8.4, 2.9),
         ]
         .iter()
         .enumerate()

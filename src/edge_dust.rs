@@ -109,7 +109,7 @@ pub fn trail_gate(step: u32, id: usize) -> bool {
 
 /// CPU ledger of live particles: bursts expire `life` after emission.
 /// Sparse wind-blown Martian dust motes drifting across the circuit.
-pub const WIND_POOL: u32 = 64;
+pub const WIND_POOL: u32 = 128;
 pub const WIND_LIFE_MAX: f32 = 1.8;
 const WIND_GATE: u32 = 6;
 
@@ -125,7 +125,7 @@ pub fn wind_effect() -> blade_particle::ParticleEffect {
         particle: blade_particle::ParticleConfig {
             life: [1.0, WIND_LIFE_MAX],
             speed: [1.5, 3.0],
-            scale: [0.22, 0.36],
+            scale: [0.28, 0.48],
             color: blade_particle::ColorConfig::Solid([164, 98, 66, 90]),
         },
     }
