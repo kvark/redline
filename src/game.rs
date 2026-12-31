@@ -240,7 +240,7 @@ impl Game {
         });
         let active_map = cli.map.unwrap_or(menu::MapId::MarsClassic);
         let mut cached_skies = Vec::new();
-        crate::sky_cache::set_circuit_sky(&mut engine, &assets, &mut cached_skies, active_map);
+        crate::sky_cache::init(&mut engine, &assets, &mut cached_skies, active_map);
         let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut engine, &assets, active_map);
 

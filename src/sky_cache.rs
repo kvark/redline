@@ -1,5 +1,33 @@
 use std::path::Path;
 
+// WebGL is happier with a smaller map.
+const SKY_SIZE: (u32, u32) = if cfg!(target_arch = "wasm32") {
+    (512, 256)
+} else {
+    (1024, 512)
+};
+
+/// Keep the original raw texture for the default Equator start so its frame
+/// remains byte-identical. Other starts use the reusable file-backed sky.
+pub fn init(
+    engine: &mut blade_engine::Engine,
+    assets: &Path,
+    cached: &mut Vec<crate::menu::MapId>,
+    map: crate::menu::MapId,
+) {
+    if map == crate::menu::MapId::MarsClassic {
+        let (sky_w, sky_h) = SKY_SIZE;
+        engine.create_environment_map(
+            "mars-sky",
+            sky_w,
+            sky_h,
+            &crate::mars_sky::sky(sky_w, sky_h),
+        );
+    } else {
+        set_circuit_sky(engine, assets, cached, map);
+    }
+}
+
 /// Blade caches file-backed environment textures by path. Keep one lossless
 /// float image per circuit and reactivate it on later visits.
 pub fn set_circuit_sky(
@@ -10,12 +38,7 @@ pub fn set_circuit_sky(
 ) {
     let rel = format!("generated/sky-{}.exr", map.key());
     if !cached.contains(&map) {
-        // WebGL is happier with a smaller map.
-        let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
-            (512, 256)
-        } else {
-            (1024, 512)
-        };
+        let (sky_w, sky_h) = SKY_SIZE;
         let pixels = if map == crate::menu::MapId::MarsClassic {
             crate::mars_sky::sky(sky_w, sky_h)
         } else {
