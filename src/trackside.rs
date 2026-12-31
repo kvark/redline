@@ -371,6 +371,10 @@ pub fn build(track: &[planet::TrackSample], track_width: f32, checkpoint_count: 
         let band = if k % 4 == 1 { Paint::Magenta } else { Paint::White };
         let at = foot + up * (POST_HEIGHT * 0.55);
         kit.block(band, at, axes, Vec3::new(0.14, 0.25, 0.14));
+        if k.is_multiple_of(3) {
+            let pennant = foot + up * (POST_HEIGHT - 0.72) + across * 0.46;
+            kit.block(Paint::Team(k % livery::TEAMS.len()), pennant, axes, Vec3::new(0.28, 0.46, 0.03));
+        }
     }
 
     // Signage boards on the straights, angled toward oncoming craft.
@@ -414,6 +418,25 @@ pub fn build(track: &[planet::TrackSample], track_width: f32, checkpoint_count: 
     }
 
     grandstand(&mut kit, track, start, edge, &ground);
+    pit_lane(&mut kit, track, start, edge, &ground);
+    for (idx, &(share, side)) in [(4usize, 1.0f32), (9, -1.0), (14, 1.0)].iter().enumerate() {
+        let i = gates[gates.len() * share / 16];
+        habitat(&mut kit, track, i, side * (edge + 8.4), idx, &ground);
+    }
+    for (idx, &(share, side)) in [
+        (2usize, -1.0f32),
+        (4, -1.0),
+        (7, 1.0),
+        (9, 1.0),
+        (12, -1.0),
+        (14, -1.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let i = gates[gates.len() * share / 16];
+        antenna_mast(&mut kit, track, i, side * (edge + 6.4), idx, &ground);
+    }
     for share in [2, 5, 7] {
         let center = gates[gates.len() * share / 8];
         canyon(&mut kit, track, center, edge, &ground);
@@ -684,7 +707,220 @@ fn gantry(
 }
 
 #[rustfmt::skip]
-pub fn write_model(out_dir: &Path, track: &[planet::TrackSample], track_width: f32, planet_cfg: config::Planet, checkpoint_count: u32) -> Option<PathBuf> {
+/// Compact 4-bay pit/service structure opposite the start/finish grandstand.
+fn pit_lane(
+    kit: &mut Kit,
+    track: &[planet::TrackSample],
+    start: usize,
+    edge: f32,
+    ground: &impl Fn(Vec3) -> f32,
+) {
+    let n = track.len();
+    let span = 6usize;
+    let first = (start + n - span) % n;
+    for step in 0..span * 2 {
+        let i = (first + step) % n;
+        let seg = Seg::span(track, i, 1, -STAND_SIDE * (edge + 6.8), ground);
+        let bay = (step * livery::TEAMS.len()) / (span * 2);
+        let ends = if step == 0 || step + 1 == span * 2 { 0 } else { HIDE_ENDS };
+        // Low concrete service apron + dark recessed back wall.
+        seg.mass(kit, Paint::Concrete, (-1.4, 2.2), (-SINK, 0.25), HIDE_BELOW | ends);
+        seg.mass(kit, Paint::Frame, (-3.2, 0.25), (0.25, 3.2), HIDE_BELOW | ends);
+        // Slim overhanging service roof + team-colored fascia + warm work lamp strip.
+        seg.mass(kit, Paint::Frame, (-1.5, 2.0), (3.2, 3.55), ends);
+        seg.slab(kit, Paint::Team(bay), 0.52, 0.08, 2.95, 3.45);
+        seg.slab(kit, Paint::Lamp, 0.35, 0.06, 2.82, 2.94);
+        // Partition pillars between the four team bays.
+        if step.is_multiple_of(3) {
+            let [across, up, along] = seg.axes;
+            let p = seg.at(-0.2, 1.7, -seg.half_len * 0.9);
+            kit.block(Paint::Frame, p, [across, up, along], Vec3::new(0.16, 1.5, 0.16));
+        }
+        // Compact roof equipment pods on alternating bays.
+        if step % 4 == 1 {
+            let [across, up, along] = seg.axes;
+            let pod = seg.at(-1.8, 3.9, 0.0);
+            kit.block(Paint::White, pod, [across, up, along], Vec3::new(0.7, 0.35, 0.85));
+        }
+    }
+}
+
+/// Compact faceted Mars habitat dome with lit viewport strip, airlock & solar wing.
+fn habitat(
+    kit: &mut Kit,
+    track: &[planet::TrackSample],
+    i: usize,
+    offset: f32,
+    idx: usize,
+    ground: &impl Fn(Vec3) -> f32,
+) {
+    let (foot, [across, up, tangent]) = beside(track, i, offset, ground);
+    let axes = [across, up, tangent];
+    // Concrete foundation pad.
+    kit.block(
+        Paint::Concrete,
+        foot + up * 0.1,
+        axes,
+        Vec3::new(3.2, 0.45, 3.2),
+    );
+    // Tiered octagonal-feel geodesic shell (low fill, crisp silhouette).
+    kit.block(
+        Paint::White,
+        foot + up * 1.15,
+        axes,
+        Vec3::new(2.55, 0.72, 2.55),
+    );
+    let diag = [
+        (across + tangent).normalize_or_zero(),
+        up,
+        (tangent - across).normalize_or_zero(),
+    ];
+    kit.block(
+        Paint::White,
+        foot + up * 1.15,
+        diag,
+        Vec3::new(2.5, 0.7, 2.5),
+    );
+    kit.block(
+        Paint::White,
+        foot + up * 2.15,
+        axes,
+        Vec3::new(1.85, 0.48, 1.85),
+    );
+    kit.block(
+        Paint::Frame,
+        foot + up * 2.72,
+        axes,
+        Vec3::new(1.05, 0.18, 1.05),
+    );
+    // Dark structural rib bands & warm glowing viewport slit facing the track.
+    kit.block(
+        Paint::Frame,
+        foot + up * 1.82,
+        axes,
+        Vec3::new(2.62, 0.09, 2.62),
+    );
+    kit.block(
+        Paint::Lamp,
+        foot + up * 1.38 + across * 2.52,
+        axes,
+        Vec3::new(0.08, 0.18, 1.35),
+    );
+    // Side airlock module + team-colored trim stripe.
+    kit.block(
+        Paint::Frame,
+        foot + up * 0.95 + tangent * 2.95,
+        axes,
+        Vec3::new(0.95, 0.65, 0.65),
+    );
+    kit.block(
+        Paint::Team(idx % livery::TEAMS.len()),
+        foot + up * 1.65 + tangent * 2.95,
+        axes,
+        Vec3::new(0.98, 0.09, 0.68),
+    );
+    // Slim tilted solar wing on the far side.
+    let tilt_up = (up * 0.85 + across * 0.52).normalize_or_zero();
+    let tilt_ac = tangent.cross(tilt_up).normalize_or_zero();
+    let s_axes = [tilt_ac, tilt_up, tangent];
+    kit.block(
+        Paint::Frame,
+        foot + up * 1.5 - tangent * 3.8,
+        axes,
+        Vec3::new(0.12, 1.4, 0.12),
+    );
+    kit.block(
+        Paint::Frame,
+        foot + up * 2.5 - tangent * 3.8,
+        s_axes,
+        Vec3::new(1.3, 0.05, 1.9),
+    );
+    kit.block(
+        Paint::White,
+        foot + up * 2.56 - tangent * 3.8,
+        s_axes,
+        Vec3::new(1.22, 0.02, 0.08),
+    );
+}
+
+/// Tall, ultra-thin telemetry/comms antenna mast with cross-arms, dish & beacon.
+fn antenna_mast(
+    kit: &mut Kit,
+    track: &[planet::TrackSample],
+    i: usize,
+    offset: f32,
+    idx: usize,
+    ground: &impl Fn(Vec3) -> f32,
+) {
+    let (foot, [across, up, tangent]) = beside(track, i, offset, ground);
+    let axes = [across, up, tangent];
+    let h = 11.5 + (idx % 3) as f32 * 2.2;
+    // Footing + ultra-thin tapered mast (negligible fill cost).
+    kit.block(
+        Paint::Concrete,
+        foot + up * 0.25,
+        axes,
+        Vec3::new(0.75, 0.55, 0.75),
+    );
+    kit.block(
+        Paint::Frame,
+        foot + up * (h * 0.35),
+        axes,
+        Vec3::new(0.14, h * 0.35, 0.14),
+    );
+    kit.block(
+        Paint::Frame,
+        foot + up * (h * 0.82),
+        axes,
+        Vec3::new(0.08, h * 0.22, 0.08),
+    );
+    // Twin cross-arms & telemetry array bars.
+    for frac in [0.58f32, 0.78] {
+        let arm = foot + up * (h * frac);
+        kit.block(Paint::Frame, arm, axes, Vec3::new(1.25, 0.05, 0.05));
+        kit.block(
+            Paint::White,
+            arm + across * 1.1,
+            axes,
+            Vec3::new(0.06, 0.38, 0.06),
+        );
+        kit.block(
+            Paint::White,
+            arm - across * 1.1,
+            axes,
+            Vec3::new(0.06, 0.38, 0.06),
+        );
+    }
+    // Small tilted comms dish midway up.
+    let dish_n = (across * 0.75 + up * 0.66).normalize_or_zero();
+    let dish_u = tangent.cross(dish_n).normalize_or_zero();
+    kit.block(
+        Paint::White,
+        foot + up * (h * 0.66) + across * 0.35,
+        [dish_u, tangent, dish_n],
+        Vec3::new(0.65, 0.65, 0.05),
+    );
+    // Bright beacon tip (magenta or white, never amber/cyan).
+    let tip = if idx.is_multiple_of(2) {
+        Paint::Magenta
+    } else {
+        Paint::Lamp
+    };
+    kit.block(
+        tip,
+        foot + up * (h + 0.18),
+        axes,
+        Vec3::new(0.14, 0.22, 0.14),
+    );
+}
+
+pub fn write_model(
+    out_dir: &Path,
+    track: &[planet::TrackSample],
+    track_width: f32,
+    planet_cfg: config::Planet,
+    checkpoint_count: u32,
+) -> Option<PathBuf> {
     let dirs: Vec<Vec3> = track.iter().map(|s| s.normal).collect();
     let ground = |up: Vec3| planet::surface_height(up, planet_cfg, &dirs);
     let meshes = build(track, track_width, checkpoint_count, ground).finish();
