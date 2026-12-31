@@ -908,7 +908,7 @@ impl Game {
         if !edge_dust::wind_gate(self.step_index) {
             return;
         }
-        let granted = self.wind_ledger.reserve(self.sim_time, 3);
+        let granted = self.wind_ledger.reserve(self.sim_time, 2);
         if granted == 0 {
             return;
         }
