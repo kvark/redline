@@ -25,6 +25,7 @@ use crate::ghost;
 use crate::lap_callout;
 use crate::launch;
 use crate::livery;
+use crate::mars_sky;
 use crate::menu;
 use crate::planet;
 use crate::race;
@@ -78,7 +79,6 @@ pub struct Game {
     menu_vehicle: menu::VehicleId,
     menu_map: menu::MapId,
     active_map: menu::MapId,
-    cached_skies: Vec<menu::MapId>,
     controller: control::PlayerController,
     throttle_forward: bool,
     throttle_reverse: bool,
@@ -239,8 +239,7 @@ impl Game {
             },
         });
         let active_map = cli.map.unwrap_or(menu::MapId::MarsClassic);
-        let mut cached_skies = Vec::new();
-        crate::sky_cache::init(&mut engine, &assets, &mut cached_skies, active_map);
+        set_circuit_sky(&mut engine, active_map);
         let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut engine, &assets, active_map);
 
@@ -343,7 +342,6 @@ impl Game {
             menu_vehicle,
             menu_map: active_map,
             active_map,
-            cached_skies,
             controller: control::PlayerController::default(),
             throttle_forward: false,
             throttle_reverse: false,
@@ -408,7 +406,9 @@ impl Game {
         self.track_spacing = track_spacing(&self.planet.track);
         let previous = self.active_map;
         self.active_map = map;
-        crate::sky_cache::set_circuit_sky(&mut self.engine, &assets, &mut self.cached_skies, map);
+        // TODO: The old sky texture leaks (about one per menu switch) until Blade
+        // gets an API to re-bind or update an existing environment texture.
+        set_circuit_sky(&mut self.engine, map);
         let cold = crate::look::look(map).cold_grey;
         if cold != crate::look::look(previous).cold_grey {
             for (system, effect) in [
@@ -1725,6 +1725,25 @@ fn sync_web_canvas(window: &winit::window::Window) {
     }
     if canvas.height() != height {
         canvas.set_height(height);
+    }
+}
+
+fn set_circuit_sky(engine: &mut blade_engine::Engine, map: menu::MapId) {
+    // Baked sky; WebGL is happier with a smaller map.
+    let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
+        (512, 256)
+    } else {
+        (1024, 512)
+    };
+    if map == menu::MapId::MarsClassic {
+        engine.create_environment_map("mars-sky", sky_w, sky_h, &mars_sky::sky(sky_w, sky_h));
+    } else {
+        engine.create_environment_map(
+            "circuit-sky",
+            sky_w,
+            sky_h,
+            &mars_sky::sky_look(sky_w, sky_h, crate::look::look(map)),
+        );
     }
 }
 

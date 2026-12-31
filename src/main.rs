@@ -48,7 +48,6 @@ mod racecraft;
 mod racer;
 mod results;
 mod route_map;
-mod sky_cache;
 mod speed_fx;
 mod split;
 mod synth;
