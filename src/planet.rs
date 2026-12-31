@@ -58,7 +58,11 @@ pub enum DecorationKind {
     Crystal,
 }
 
-pub fn generate(config: config::Planet, out_dir: &Path) -> GeneratedPlanet {
+pub fn generate(
+    config: config::Planet,
+    out_dir: &Path,
+    look: crate::look::Look,
+) -> GeneratedPlanet {
     let _ = std::fs::create_dir_all(out_dir);
     let (positions, faces) = icosphere(config.subdivisions);
     let track_dirs = build_track_dirs(256, config.track_lat_amp);
@@ -169,10 +173,22 @@ pub fn generate(config: config::Planet, out_dir: &Path) -> GeneratedPlanet {
             .into_iter()
             .filter(|m| keep.contains(&m.name.as_str())),
     );
+    if look.landmark != crate::look::Landmark::None
+        || look.terrain != [1.0, 1.0, 1.0]
+        || look.lift != [0.0; 3]
+    {
+        for mesh in &mut visual_meshes {
+            if look.cold_grey {
+                crate::look::cold_grey(&mut mesh.base_color);
+            } else {
+                crate::look::tint(&mut mesh.base_color, look.terrain, look.lift);
+            }
+        }
+    }
     glb::write_glb(&planet_model, &visual_meshes).expect("failed to write planet glb");
 
-    let stone_models = write_stone_models(out_dir, config.seed);
-    let spire_models = write_spire_models(out_dir, config.seed);
+    let stone_models = write_stone_models(out_dir, config.seed, look);
+    let spire_models = write_spire_models(out_dir, config.seed, look);
     let crystal_models = write_crystal_models(out_dir, config.seed);
     let track = sample_track_surface(&track_dirs, config);
     let decorations = place_decorations(
@@ -485,31 +501,34 @@ fn crystal_collider(scale: f32) -> Vec<glam::Vec3> {
     points
 }
 
-fn write_stone_models(out_dir: &Path, seed: u32) -> Vec<PathBuf> {
+fn write_stone_models(out_dir: &Path, seed: u32, rock: crate::look::Look) -> Vec<PathBuf> {
     // Strata shades: each rock set reads a little darker or lighter.
     [0.8, 0.6, 0.92]
         .iter()
         .enumerate()
         .map(|(i, shade)| {
             let path = out_dir.join(format!("stone-{i}.glb"));
-            let mesh = elongated_rock(seed.wrapping_add((i as u32).wrapping_mul(17)), *shade, 1.0);
+            let mut mesh =
+                elongated_rock(seed.wrapping_add((i as u32).wrapping_mul(17)), *shade, 1.0);
+            tint_rock(&mut mesh, rock);
             glb::write_glb(&path, &mesh).expect("stone glb");
             path
         })
         .collect()
 }
 
-fn write_spire_models(out_dir: &Path, seed: u32) -> Vec<PathBuf> {
+fn write_spire_models(out_dir: &Path, seed: u32, rock: crate::look::Look) -> Vec<PathBuf> {
     [0.72, 0.88, 0.62]
         .iter()
         .enumerate()
         .map(|(i, shade)| {
             let path = out_dir.join(format!("spire-{i}.glb"));
-            let mesh = elongated_rock(
+            let mut mesh = elongated_rock(
                 seed.wrapping_add(0x5A11).wrapping_add((i as u32) * 43),
                 *shade,
                 0.34,
             );
+            tint_rock(&mut mesh, rock);
             glb::write_glb(&path, &mesh).expect("spire glb");
             path
         })
@@ -532,6 +551,21 @@ fn write_crystal_models(out_dir: &Path, seed: u32) -> Vec<PathBuf> {
             path
         })
         .collect()
+}
+
+fn tint_rock(meshes: &mut [glb::MeshData], look: crate::look::Look) {
+    if look.cold_grey {
+        for mesh in meshes {
+            crate::look::cold_grey(&mut mesh.base_color);
+        }
+        return;
+    }
+    if look.rock == [1.0, 1.0, 1.0] {
+        return;
+    }
+    for mesh in meshes {
+        crate::look::tint(&mut mesh.base_color, look.rock, [0.0; 3]);
+    }
 }
 
 fn elongated_rock(seed: u32, shade: f32, width: f32) -> Vec<glb::MeshData> {

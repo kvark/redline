@@ -238,15 +238,8 @@ impl Game {
                 })
             },
         });
-        // Baked dusty Mars dome; WebGL is happier with a smaller map at boot.
-        let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
-            (512, 256)
-        } else {
-            (1024, 512)
-        };
-        engine.create_environment_map("mars-sky", sky_w, sky_h, &mars_sky::sky(sky_w, sky_h));
-
-        let active_map = menu::MapId::MarsClassic;
+        let active_map = cli.map.unwrap_or(menu::MapId::MarsClassic);
+        set_circuit_sky(&mut engine, active_map);
         let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut engine, &assets, active_map);
 
@@ -267,6 +260,18 @@ impl Game {
         let dust = engine.create_particle_system("wheel-trail", &edge_dust::trail_effect());
         let edge_dust = engine.create_particle_system("edge-dust", &edge_dust::effect());
         let wind_dust = engine.create_particle_system("wind-dust", &edge_dust::wind_effect());
+        if crate::look::look(active_map).cold_grey {
+            for (system, effect) in [
+                (dust, edge_dust::trail_effect()),
+                (edge_dust, edge_dust::effect()),
+                (wind_dust, edge_dust::wind_effect()),
+            ] {
+                if let Some(system) = engine.particle_system_mut(system) {
+                    system.effect.particle.color =
+                        edge_dust::color_for(effect.particle.color, true);
+                }
+            }
+        }
 
         log::info!(
             "drivers ready: player + {} AI (script={:?}, menu={})",
@@ -399,7 +404,24 @@ impl Game {
         self.spawn = spawn;
         self.race = race;
         self.track_spacing = track_spacing(&self.planet.track);
+        let previous = self.active_map;
         self.active_map = map;
+        // TODO: The old sky texture leaks (about one per menu switch) until Blade
+        // gets an API to re-bind or update an existing environment texture.
+        set_circuit_sky(&mut self.engine, map);
+        let cold = crate::look::look(map).cold_grey;
+        if cold != crate::look::look(previous).cold_grey {
+            for (system, effect) in [
+                (self.dust, edge_dust::trail_effect()),
+                (self.edge_dust, edge_dust::effect()),
+                (self.wind_dust, edge_dust::wind_effect()),
+            ] {
+                if let Some(system) = self.engine.particle_system_mut(system) {
+                    system.effect.particle.color =
+                        edge_dust::color_for(effect.particle.color, cold);
+                }
+            }
+        }
         self.chase.cut();
     }
 
@@ -941,7 +963,10 @@ impl Game {
             .normalize_or_zero();
         if let Some(system) = self.engine.particle_system_mut(self.wind_dust) {
             system.axis = wind.into();
-            system.effect.particle.color = edge_dust::wind_color(up);
+            system.effect.particle.color = edge_dust::color_for(
+                edge_dust::wind_color(up),
+                crate::look::look(self.active_map).cold_grey,
+            );
         }
         self.engine
             .particle_burst(self.wind_dust, granted, at.into());
@@ -1465,6 +1490,7 @@ struct Cli {
     seconds: Option<f32>,
     /// `--championship` / `?championship=1`: a scripted race scores and saves.
     championship: bool,
+    map: Option<menu::MapId>,
 }
 
 #[derive(Clone, Copy)]
@@ -1548,6 +1574,7 @@ fn parse_cli() -> Cli {
         script: None,
         seconds: None,
         championship: false,
+        map: None,
     };
     let search = web_sys::window()
         .and_then(|window| window.location().search().ok())
@@ -1601,6 +1628,7 @@ fn parse_cli() -> Cli {
         script: None,
         seconds: None,
         championship: false,
+        map: None,
     };
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -1627,6 +1655,13 @@ fn parse_cli() -> Cli {
             }
             "--championship" => {
                 cli.championship = true;
+            }
+            "--map" => {
+                let key = args.next().unwrap_or_default();
+                cli.map = menu::MapId::ALL.into_iter().find(|id| id.key() == key);
+                if cli.map.is_none() {
+                    panic!("unknown map '{key}'");
+                }
             }
             "--frame-dt" => {
                 cli.frame_dt = args.next().and_then(|value| value.parse().ok());
@@ -1690,6 +1725,25 @@ fn sync_web_canvas(window: &winit::window::Window) {
     }
     if canvas.height() != height {
         canvas.set_height(height);
+    }
+}
+
+fn set_circuit_sky(engine: &mut blade_engine::Engine, map: menu::MapId) {
+    // Baked sky; WebGL is happier with a smaller map.
+    let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
+        (512, 256)
+    } else {
+        (1024, 512)
+    };
+    if map == menu::MapId::MarsClassic {
+        engine.create_environment_map("mars-sky", sky_w, sky_h, &mars_sky::sky(sky_w, sky_h));
+    } else {
+        engine.create_environment_map(
+            "circuit-sky",
+            sky_w,
+            sky_h,
+            &mars_sky::sky_look(sky_w, sky_h, crate::look::look(map)),
+        );
     }
 }
 
@@ -1780,7 +1834,7 @@ fn populate_world(
     let planet_cfg = map.planet();
     let generated = assets.join("generated");
     let gen_started = time::Instant::now();
-    let planet = planet::generate(planet_cfg, &generated);
+    let planet = planet::generate(planet_cfg, &generated, crate::look::look(map));
     log::info!(
         "generated {} in {:.1}ms ({} decorations, {} track samples, {:.0}m lap, {:.1}m ribbon)",
         map.label(),
@@ -1861,6 +1915,14 @@ fn populate_world(
     }
 
     world_handles.extend(spawn_props(engine, &planet));
+    world_handles.extend(crate::landmark::spawn(
+        engine,
+        assets,
+        &generated,
+        &planet,
+        planet_cfg,
+        crate::look::look(map).landmark,
+    ));
     let race_cfg = config::Race::default();
     let boost_pads = boost_pad::place(
         &planet.track,
@@ -1892,6 +1954,7 @@ fn populate_world(
         planet.track_width,
         planet_cfg,
         race_cfg.checkpoint_count,
+        crate::look::look(map),
     ) {
         let pylons = blade_engine::config::Object {
             name: "gate-pylons".to_string(),
@@ -1915,6 +1978,7 @@ fn populate_world(
         planet.track_width,
         planet_cfg,
         race_cfg.checkpoint_count,
+        crate::look::look(map),
     ) {
         let kit = blade_engine::config::Object {
             name: "trackside".to_string(),
