@@ -53,83 +53,29 @@ fn box_mesh(name: &str, half: [f32; 3], color: [f32; 4]) -> crate::glb::MeshData
     }
 }
 
-/// Stepped canyon wall: stacked irregular strata, not a single box.
+/// Stepped canyon wall: stacked offset slabs, long along the track.
 fn canyon_wall() -> Vec<crate::glb::MeshData> {
-    // Each layer is a slightly inset, offset polygon so the silhouette steps.
+    // half extents are [across, up, along]. Offsets step the silhouette.
     let layers = [
-        (0.0, 6.0, 16.0, 5.5, 0.0, [0.55, 0.16, 0.38, 1.0]),
-        (5.6, 5.2, 13.5, 4.6, 1.1, [0.86, 0.34, 0.58, 1.0]),
-        (10.4, 4.6, 11.2, 3.8, -0.8, [0.62, 0.18, 0.46, 1.0]),
-        (14.6, 4.2, 8.6, 3.0, 1.4, [0.95, 0.48, 0.68, 1.0]),
-        (18.4, 4.0, 5.8, 2.2, 0.3, [0.70, 0.24, 0.52, 1.0]),
+        ([5.0, 2.6, 24.0], [0.0, 2.6, 0.0], [0.55, 0.16, 0.38, 1.0]),
+        ([4.4, 2.3, 21.0], [0.5, 7.4, 0.6], [0.86, 0.34, 0.58, 1.0]),
+        ([3.8, 2.1, 17.5], [-0.4, 11.7, -0.5], [0.62, 0.18, 0.46, 1.0]),
+        ([3.1, 1.9, 13.5], [0.6, 15.6, 0.4], [0.95, 0.48, 0.68, 1.0]),
+        ([2.3, 1.8, 9.0], [0.1, 19.2, 0.2], [0.70, 0.24, 0.52, 1.0]),
     ];
     layers
         .iter()
         .enumerate()
-        .map(|(i, &(y, h, rx, rz, shift, color))| {
-            stratum(&format!("canyon-stratum-{i}"), y, h, rx, rz, shift, color)
+        .map(|(i, &(half, offset, color))| {
+            let mut mesh = box_mesh(&format!("canyon-stratum-{i}"), half, color);
+            for p in &mut mesh.positions {
+                p[0] += offset[0];
+                p[1] += offset[1];
+                p[2] += offset[2];
+            }
+            mesh
         })
         .collect()
-}
-
-fn stratum(
-    name: &str,
-    y0: f32,
-    height: f32,
-    rx: f32,
-    rz: f32,
-    shift: f32,
-    color: [f32; 4],
-) -> crate::glb::MeshData {
-    // Eight-sided footprint with uneven radii so the wall reads as rock, not a box.
-    let radii = [1.0, 0.86, 1.08, 0.78, 0.96, 0.82, 1.12, 0.9];
-    let mut ring_lo = Vec::new();
-    let mut ring_hi = Vec::new();
-    for (k, radius) in radii.iter().enumerate() {
-        let a = k as f32 * std::f32::consts::TAU / radii.len() as f32;
-        let (s, c) = a.sin_cos();
-        let x = c * rx * radius + shift;
-        let z = s * rz * radius;
-        ring_lo.push(glam::Vec3::new(x, y0, z));
-        ring_hi.push(glam::Vec3::new(x * 0.92, y0 + height, z * 0.92));
-    }
-    let mut positions = Vec::new();
-    let mut normals = Vec::new();
-    let mut indices = Vec::new();
-    let mut quad = |a: glam::Vec3, b: glam::Vec3, c: glam::Vec3, d: glam::Vec3| {
-        let n = (b - a).cross(c - a).normalize_or_zero();
-        let base = positions.len() as u32;
-        for p in [a, b, c, d] {
-            positions.push(p.into());
-            normals.push(n.into());
-        }
-        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
-    };
-    let n = ring_lo.len();
-    for k in 0..n {
-        let j = (k + 1) % n;
-        quad(ring_lo[k], ring_lo[j], ring_hi[j], ring_hi[k]);
-    }
-    // Caps.
-    let top = glam::Vec3::new(shift, y0 + height, 0.0);
-    let bot = glam::Vec3::new(shift, y0, 0.0);
-    for k in 0..n {
-        let j = (k + 1) % n;
-        quad(ring_hi[k], ring_hi[j], top, top);
-        quad(ring_lo[j], ring_lo[k], bot, bot);
-    }
-    let nverts = positions.len();
-    crate::glb::MeshData {
-        name: name.to_string(),
-        positions,
-        normals,
-        tex_coords: vec![[0.0, 0.0]; nverts],
-        indices,
-        base_color: color,
-        metallic: 0.0,
-        roughness: 0.92,
-        emissive: [color[0] * 0.7, color[1] * 0.45, color[2] * 0.65],
-    }
 }
 
 /// Writes a landmark model, or None when this circuit has no ground landmark.
@@ -180,10 +126,13 @@ pub fn spawn(
         Landmark::CanyonWall => 6,
         _ => 0,
     };
+    // Lap fractions from the Valles profile: the long sweeper near 0.15 and
+    // the crest near 0.27. Each stretch is flanked on both sides.
+    let canyon_slots = [(0.15, 1.0), (0.15, -1.0), (0.27, 1.0), (0.27, -1.0), (0.80, 1.0), (0.80, -1.0)];
     let mut handles = Vec::new();
     for k in 0..count {
         let i = if landmark == Landmark::CanyonWall {
-            planet.track.len() * (k + 1) / 7
+            (planet.track.len() as f32 * canyon_slots[k].0) as usize
         } else {
             planet.track.len() * (k + 1) / 48
         };
@@ -197,13 +146,23 @@ pub fn spawn(
             } else {
                 1.2
             };
-        let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-        let ahead = sample.tangent
-            * (if landmark == Landmark::CalderaRim {
-                48.0
-            } else {
-                70.0
-            } + k as f32 * 18.0);
+        let sign = if landmark == Landmark::CanyonWall {
+            canyon_slots[k].1
+        } else if k % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let ahead = if landmark == Landmark::CanyonWall {
+            glam::Vec3::ZERO
+        } else {
+            sample.tangent
+                * (if landmark == Landmark::CalderaRim {
+                    48.0
+                } else {
+                    70.0
+                } + k as f32 * 18.0)
+        };
         let mut dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
         if landmark == Landmark::CalderaRim {
             dir = (sample.position + ahead + side * gap * sign + sample.normal * 2.0)
