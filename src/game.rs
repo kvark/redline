@@ -116,6 +116,7 @@ pub struct Game {
     launch: Option<launch::Start>,
     /// Live time gaps for the leader split and the results classification.
     gap_timer: split::GapTimer,
+    hud_splits: crate::race_hud::Splits,
     /// Races started this session; varies AI launches between rematches.
     race_seed: u32,
     /// `--freeze-at`: hold the sim at this time so captures share one pose.
@@ -365,6 +366,7 @@ impl Game {
             launch: wants_lights(cli.script, cli.smoke_frames)
                 .then(|| launch::Start::new(ai_count, 0)),
             gap_timer: split::GapTimer::default(),
+            hud_splits: crate::race_hud::Splits::default(),
             race_seed: 0,
             freeze_at: cli.freeze_at,
             frame_ms: Vec::new(),
