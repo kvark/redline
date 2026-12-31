@@ -1604,6 +1604,9 @@ fn parse_cli() -> Cli {
             "championship" => {
                 cli.championship = championship::web_opt_in(pair);
             }
+            "map" => {
+                cli.map = menu::MapId::from_key(value);
+            }
             _ => {}
         }
     }
@@ -1658,7 +1661,7 @@ fn parse_cli() -> Cli {
             }
             "--map" => {
                 let key = args.next().unwrap_or_default();
-                cli.map = menu::MapId::ALL.into_iter().find(|id| id.key() == key);
+                cli.map = menu::MapId::from_key(&key);
                 if cli.map.is_none() {
                     panic!("unknown map '{key}'");
                 }

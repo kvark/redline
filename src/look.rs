@@ -12,6 +12,8 @@ pub enum Landmark {
     FrostShelf,
     /// Pale caldera rim blocks above the Olympus climb.
     CalderaRim,
+    /// Layered red-violet canyon wall beside Valles Run.
+    CanyonWall,
 }
 
 #[derive(Clone, Copy)]
@@ -82,6 +84,18 @@ pub fn look(map: MapId) -> Look {
             haze: 0.35,
             haze_color: [0.7, 0.62, 0.78],
             landmark: Landmark::CalderaRim,
+            cold_grey: false,
+        },
+        // Red-violet layered canyon strata under a deep dusky sky.
+        MapId::VallesRun => Look {
+            terrain: [1.05, 0.52, 0.92],
+            lift: [0.06, 0.0, 0.05],
+            rock: [0.95, 0.42, 0.88],
+            sky: [0.38, 0.28, 0.52],
+            sky_lift: [8.0, 2.0, 14.0],
+            haze: 1.28,
+            haze_color: [0.72, 0.38, 0.62],
+            landmark: Landmark::CanyonWall,
             cold_grey: false,
         },
     }

@@ -93,14 +93,16 @@ pub enum MapId {
     PhobosTight,
     HellasWide,
     OlympusClimb,
+    VallesRun,
 }
 
 impl MapId {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::MarsClassic,
         Self::PhobosTight,
         Self::HellasWide,
         Self::OlympusClimb,
+        Self::VallesRun,
     ];
 
     pub fn label(self) -> &'static str {
@@ -109,6 +111,7 @@ impl MapId {
             Self::PhobosTight => "Phobos Needle",
             Self::HellasWide => "Hellas Sweep",
             Self::OlympusClimb => "Olympus Ascent",
+            Self::VallesRun => "Valles Run",
         }
     }
 
@@ -119,6 +122,7 @@ impl MapId {
             Self::PhobosTight => "phobos-needle",
             Self::HellasWide => "hellas-sweep",
             Self::OlympusClimb => "olympus-ascent",
+            Self::VallesRun => "valles-run",
         }
     }
 
@@ -130,6 +134,7 @@ impl MapId {
             Self::PhobosTight => "Moonlet sprint — thin ribbon, no room to breathe.",
             Self::HellasWide => "Basin flyer — wide line for high-speed drafts.",
             Self::OlympusClimb => "Volcano climb — hard latitude swings and steep walls.",
+            Self::VallesRun => "Canyon run — long sweepers, a high crest and a fast chicane.",
         }
     }
 
@@ -163,7 +168,21 @@ impl MapId {
                 decoration_count: 380,
                 ..config::Planet::default()
             },
+            Self::VallesRun => config::Planet {
+                radius: 118.0,
+                track_width: 17.0,
+                height_amp: 9.0,
+                track_lat_amp: 0.18,
+                seed: 0x56414C4C,
+                decoration_count: 460,
+                layout: config::TrackLayout::Valles,
+                ..config::Planet::default()
+            },
         }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|id| id.key() == key)
     }
 }
 
