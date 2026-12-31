@@ -57,11 +57,15 @@ fn box_mesh(name: &str, half: [f32; 3], color: [f32; 4]) -> crate::glb::MeshData
 fn canyon_wall() -> Vec<crate::glb::MeshData> {
     // half extents are [across, up, along]. Offsets step the silhouette.
     let layers = [
-        ([5.0, 2.6, 24.0], [0.0, 2.6, 0.0], [0.55, 0.16, 0.38, 1.0]),
-        ([4.4, 2.3, 21.0], [0.5, 7.4, 0.6], [0.86, 0.34, 0.58, 1.0]),
-        ([3.8, 2.1, 17.5], [-0.4, 11.7, -0.5], [0.62, 0.18, 0.46, 1.0]),
-        ([3.1, 1.9, 13.5], [0.6, 15.6, 0.4], [0.95, 0.48, 0.68, 1.0]),
-        ([2.3, 1.8, 9.0], [0.1, 19.2, 0.2], [0.70, 0.24, 0.52, 1.0]),
+        ([4.6, 3.0, 34.0], [0.0, 3.0, 0.0], [0.55, 0.16, 0.38, 1.0]),
+        ([3.8, 2.7, 29.0], [1.4, 8.6, 0.8], [0.86, 0.34, 0.58, 1.0]),
+        (
+            [3.1, 2.5, 24.0],
+            [-1.2, 13.7, -0.7],
+            [0.62, 0.18, 0.46, 1.0],
+        ),
+        ([2.4, 2.3, 18.0], [1.6, 18.4, 0.5], [0.95, 0.48, 0.68, 1.0]),
+        ([1.7, 2.1, 12.0], [0.2, 22.7, 0.2], [0.70, 0.24, 0.52, 1.0]),
     ];
     layers
         .iter()
@@ -128,7 +132,14 @@ pub fn spawn(
     };
     // Lap fractions from the Valles profile: the long sweeper near 0.15 and
     // the crest near 0.27. Each stretch is flanked on both sides.
-    let canyon_slots = [(0.15, 1.0), (0.15, -1.0), (0.27, 1.0), (0.27, -1.0), (0.80, 1.0), (0.80, -1.0)];
+    let canyon_slots = [
+        (0.15, 1.0),
+        (0.15, -1.0),
+        (0.27, 1.0),
+        (0.27, -1.0),
+        (0.84, 1.0),
+        (0.84, -1.0),
+    ];
     let mut handles = Vec::new();
     for k in 0..count {
         let i = if landmark == Landmark::CanyonWall {
@@ -142,7 +153,7 @@ pub fn spawn(
             + if landmark == Landmark::CalderaRim {
                 6.0
             } else if landmark == Landmark::CanyonWall {
-                10.0
+                8.0
             } else {
                 1.2
             };

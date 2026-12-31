@@ -181,9 +181,9 @@ pub fn generate(
             if look.cold_grey {
                 crate::look::cold_grey(&mut mesh.base_color);
             } else if look.landmark == crate::look::Landmark::CanyonWall
-                && mesh.name.starts_with("mesa-strata")
+                && matches!(mesh.name.as_str(), "mesa-strata-1" | "mesa-strata-4")
             {
-                // Violet stays in the canyon strata; floor and ribbon go rust.
+                // Violet stays in two strata bands; the rest of the terrain goes rust.
                 crate::look::tint(&mut mesh.base_color, [0.85, 0.35, 1.15], [0.02, 0.0, 0.16]);
             } else {
                 crate::look::tint(&mut mesh.base_color, look.terrain, look.lift);
