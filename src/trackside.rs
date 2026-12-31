@@ -819,10 +819,21 @@ pub fn write_model(
     track_width: f32,
     planet_cfg: config::Planet,
     checkpoint_count: u32,
+    circuit: crate::look::Look,
 ) -> Option<PathBuf> {
     let dirs: Vec<Vec3> = track.iter().map(|s| s.normal).collect();
     let ground = |up: Vec3| planet::surface_height(up, planet_cfg, &dirs);
-    let meshes = build(track, track_width, checkpoint_count, ground).finish();
+    let mut meshes = build(track, track_width, checkpoint_count, ground).finish();
+    if circuit.cold_grey {
+        for mesh in &mut meshes {
+            if matches!(
+                mesh.name.as_str(),
+                "trackside-Rock" | "trackside-Ochre" | "trackside-Concrete" | "trackside-Frame"
+            ) {
+                crate::look::cold_grey(&mut mesh.base_color);
+            }
+        }
+    }
     if meshes.is_empty() {
         return None;
     }

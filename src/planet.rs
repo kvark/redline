@@ -178,13 +178,17 @@ pub fn generate(
         || look.lift != [0.0; 3]
     {
         for mesh in &mut visual_meshes {
-            crate::look::tint(&mut mesh.base_color, look.terrain, look.lift);
+            if look.cold_grey {
+                crate::look::cold_grey(&mut mesh.base_color);
+            } else {
+                crate::look::tint(&mut mesh.base_color, look.terrain, look.lift);
+            }
         }
     }
     glb::write_glb(&planet_model, &visual_meshes).expect("failed to write planet glb");
 
-    let stone_models = write_stone_models(out_dir, config.seed, look.rock);
-    let spire_models = write_spire_models(out_dir, config.seed, look.rock);
+    let stone_models = write_stone_models(out_dir, config.seed, look);
+    let spire_models = write_spire_models(out_dir, config.seed, look);
     let crystal_models = write_crystal_models(out_dir, config.seed);
     let track = sample_track_surface(&track_dirs, config);
     let decorations = place_decorations(
@@ -497,7 +501,7 @@ fn crystal_collider(scale: f32) -> Vec<glam::Vec3> {
     points
 }
 
-fn write_stone_models(out_dir: &Path, seed: u32, rock: [f32; 3]) -> Vec<PathBuf> {
+fn write_stone_models(out_dir: &Path, seed: u32, rock: crate::look::Look) -> Vec<PathBuf> {
     // Strata shades: each rock set reads a little darker or lighter.
     [0.8, 0.6, 0.92]
         .iter()
@@ -513,7 +517,7 @@ fn write_stone_models(out_dir: &Path, seed: u32, rock: [f32; 3]) -> Vec<PathBuf>
         .collect()
 }
 
-fn write_spire_models(out_dir: &Path, seed: u32, rock: [f32; 3]) -> Vec<PathBuf> {
+fn write_spire_models(out_dir: &Path, seed: u32, rock: crate::look::Look) -> Vec<PathBuf> {
     [0.72, 0.88, 0.62]
         .iter()
         .enumerate()
@@ -549,12 +553,18 @@ fn write_crystal_models(out_dir: &Path, seed: u32) -> Vec<PathBuf> {
         .collect()
 }
 
-fn tint_rock(meshes: &mut [glb::MeshData], rock: [f32; 3]) {
-    if rock == [1.0, 1.0, 1.0] {
+fn tint_rock(meshes: &mut [glb::MeshData], look: crate::look::Look) {
+    if look.cold_grey {
+        for mesh in meshes {
+            crate::look::cold_grey(&mut mesh.base_color);
+        }
+        return;
+    }
+    if look.rock == [1.0, 1.0, 1.0] {
         return;
     }
     for mesh in meshes {
-        crate::look::tint(&mut mesh.base_color, rock, [0.0; 3]);
+        crate::look::tint(&mut mesh.base_color, look.rock, [0.0; 3]);
     }
 }
 

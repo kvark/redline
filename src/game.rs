@@ -1967,6 +1967,7 @@ fn populate_world(
         planet.track_width,
         planet_cfg,
         race_cfg.checkpoint_count,
+        crate::look::look(map),
     ) {
         let kit = blade_engine::config::Object {
             name: "trackside".to_string(),

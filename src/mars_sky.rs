@@ -147,6 +147,7 @@ pub fn sky_look(width: u32, height: u32, look: crate::look::Look) -> Vec<[u8; 4]
             // Suspended Martian horizon haze: strongest near the equatorial dust
             // belt and warmer toward the sun, giving depth without washing out dusk.
             let horizon = (1.0 - dir.y.abs() * 2.4).clamp(0.0, 1.0).powf(2.2);
+            let clear_sky = color;
             let haze_tint = HAZE_COOL.lerp(HAZE_WARM, t.powf(1.2));
             color = color.lerp(haze_tint, horizon * (0.14 + 0.18 * t));
             // High-altitude Martian dust wisps.
@@ -194,9 +195,18 @@ pub fn sky_look(width: u32, height: u32, look: crate::look::Look) -> Vec<[u8; 4]
                     color.y * look.sky[1] + look.sky_lift[1],
                     color.z * look.sky[2] + look.sky_lift[2],
                 );
-                let haze_mix = (look.haze - 1.0).clamp(-0.8, 0.8);
-                let haze = glam::Vec3::from_array(look.haze_color) * 180.0;
-                color = color.lerp(haze, horizon * haze_mix.abs() * 0.35);
+                let haze_mix = (look.haze - 1.0).clamp(-1.0, 0.8);
+                if haze_mix > 0.0 {
+                    let haze = glam::Vec3::from_array(look.haze_color) * 180.0;
+                    color = color.lerp(haze, horizon * haze_mix * 0.35);
+                } else if haze_mix < 0.0 {
+                    let clear_sky = glam::Vec3::new(
+                        clear_sky.x * look.sky[0] + look.sky_lift[0],
+                        clear_sky.y * look.sky[1] + look.sky_lift[1],
+                        clear_sky.z * look.sky[2] + look.sky_lift[2],
+                    );
+                    color = color.lerp(clear_sky, horizon * -haze_mix);
+                }
             }
             if look.landmark == crate::look::Landmark::MarsInSky {
                 let mars_dir = glam::Vec3::new(-0.36, -0.61, -0.71).normalize();
