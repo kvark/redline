@@ -156,6 +156,16 @@ fn add_visual(
     )
 }
 
+fn save_model(path: &Path, meshes: &[glb::MeshData]) -> bool {
+    match glb::write_glb_if_changed(path, meshes) {
+        Ok(_) => true,
+        Err(err) => {
+            log::warn!("failed to write {}: {err}", path.display());
+            false
+        }
+    }
+}
+
 /// Spawn hovering marshal drones and rotating radar dishes around the circuit.
 #[rustfmt::skip]
 pub fn spawn(
@@ -181,11 +191,7 @@ pub fn spawn(
     let mut life = TracksideLife::empty();
 
     let drone_path = out_dir.join("marshal-drone.glb");
-    let drone_path_result = glb::write_glb_if_changed(&drone_path, &build_drone_meshes());
-    if let Err(err) = &drone_path_result {
-        log::warn!("failed to write {}: {err}", drone_path.display());
-    }
-    if drone_path_result.is_ok() {
+    if save_model(&drone_path, &build_drone_meshes()) {
         let model = rel(&drone_path);
         for (idx, &(g, s, h)) in [
             (0, -1.0, 5.8),
@@ -221,11 +227,7 @@ pub fn spawn(
     }
 
     let dish_path = out_dir.join("radar-dish.glb");
-    let dish_path_result = glb::write_glb_if_changed(&dish_path, &build_dish_meshes());
-    if let Err(err) = &dish_path_result {
-        log::warn!("failed to write {}: {err}", dish_path.display());
-    }
-    if dish_path_result.is_ok() {
+    if save_model(&dish_path, &build_dish_meshes()) {
         let model = rel(&dish_path);
         for (idx, &(g, s, gap, lift)) in [
             (0, -1.0, 9.6, 3.85),
