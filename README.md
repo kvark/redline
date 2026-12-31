@@ -116,7 +116,7 @@ python3 -m http.server --directory dist
 
 Pushes to `main` build the WASM target and deploy it to GitHub Pages.
 
-Controls: `W/↑` throttle, `S/↓` brake, `A/D` steer, `R` respawn, `Space` jump, `,/.` roll, `P` pause/resume, `Esc` opens the menu while racing (quit from the menu on native).
+Controls: `W/↑` throttle, `S/↓` brake, `A/D` steer, `R` respawn, `Space` jump, `,/.` roll, `P` pause/resume, `Esc` or `Tab` opens and closes the race controls overlay, which pauses the race and contains the camera settings, gate guidance, recovery controls and the Menu button; `Esc` quits from the main menu on native. `Tab` also works on the web, including when the browser uses `Esc` to leave fullscreen.
 
 The heading-up HUD map shows the cyan ribbon and its racing direction, your white
 craft marker, and the next required gate in yellow. Gates outside the local map

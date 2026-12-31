@@ -75,12 +75,20 @@ fn bearing_label(point: glam::Vec2) -> &'static str {
     }
 }
 
-pub fn show(
-    ui: &mut egui::Ui,
+const RIBBON: egui::Color32 = egui::Color32::from_rgb(214, 206, 200);
+const GATE: egui::Color32 = egui::Color32::from_rgb(196, 170, 255);
+const RIVAL: egui::Color32 = egui::Color32::from_rgb(255, 130, 150);
+const RETURN: egui::Color32 = egui::Color32::from_rgb(255, 176, 64);
+
+/// Semi-transparent minimap painted as part of the graphic HUD.
+pub fn draw(
+    painter: &egui::Painter,
+    rect: egui::Rect,
     pose: &Isometry,
     planet: &planet::GeneratedPlanet,
     race: &race::Race,
     query: &planet::TrackQuery,
+    rivals: impl Iterator<Item = glam::Vec3>,
 ) {
     let map = HeadingMap::new(
         pose.position,
@@ -88,14 +96,24 @@ pub fn show(
         query.tangent,
         planet.radius,
     );
-    let ribbon = egui::Color32::from_rgb(75, 215, 240);
-    let gate_color = egui::Color32::from_rgb(255, 225, 80);
-    let return_color = egui::Color32::from_rgb(255, 155, 85);
-    ui.small("ROUTE · heading up");
-    let size = egui::vec2(ui.available_width(), 142.0);
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, 4.0, egui::Color32::from_rgb(10, 21, 30));
+    let ribbon = RIBBON;
+    let gate_color = GATE;
+    let return_color = RETURN;
+    let painter = painter.with_clip_rect(rect);
+    painter.rect_filled(rect, 6.0, egui::Color32::from_black_alpha(115));
+    painter.rect_stroke(
+        rect,
+        6.0,
+        egui::Stroke::new(1.0_f32, egui::Color32::from_white_alpha(40)),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        rect.left_top() + egui::vec2(7.0, 5.0),
+        egui::Align2::LEFT_TOP,
+        "ROUTE",
+        egui::FontId::proportional(11.0),
+        RIBBON,
+    );
     let center = rect.center();
     let range = planet.radius * 0.6;
     let scale = rect.height() * 0.5 / range;
@@ -104,11 +122,11 @@ pub fn show(
     let marker = |point: glam::Vec2| border_marker(point * scale, half_size - 10.0);
     painter.line_segment(
         [rect.center_top(), rect.center_bottom()],
-        (1.0, egui::Color32::from_gray(45)),
+        (1.0, egui::Color32::from_white_alpha(28)),
     );
     painter.line_segment(
         [rect.left_center(), rect.right_center()],
-        (1.0, egui::Color32::from_gray(45)),
+        (1.0, egui::Color32::from_white_alpha(28)),
     );
 
     // Only draw the local hemisphere: the back of the planet must not fold
@@ -128,7 +146,7 @@ pub fn show(
                 segment,
                 (
                     planet.track_width * scale,
-                    egui::Color32::from_rgb(25, 84, 102),
+                    egui::Color32::from_black_alpha(110),
                 ),
             );
             segments.push((index, segment));
@@ -177,6 +195,20 @@ pub fn show(
             painter.circle(target, 5.0, gate_color, (1.5, egui::Color32::BLACK));
         }
     }
+    for rival in rivals {
+        if rival.normalize_or_zero().dot(map.up) <= 0.0 {
+            continue;
+        }
+        if let Some(point) = map.project(rival) {
+            let (offset, off_map) = marker(point);
+            painter.circle(
+                center + egui::vec2(offset.x, offset.y),
+                if off_map { 2.8 } else { 4.0 },
+                RIVAL,
+                egui::Stroke::new(1.0_f32, egui::Color32::BLACK),
+            );
+        }
+    }
     // Always points up: the map rotates with the craft's surface heading.
     painter.add(egui::Shape::convex_polygon(
         vec![
@@ -194,6 +226,31 @@ pub fn show(
         egui::FontId::proportional(10.0),
         egui::Color32::LIGHT_GRAY,
     );
+}
+
+/// Gate and return guidance, shown in the race overlay.
+pub fn details(
+    ui: &mut egui::Ui,
+    pose: &Isometry,
+    planet: &planet::GeneratedPlanet,
+    race: &race::Race,
+) {
+    let query = planet::query_track(pose.position, &planet.track);
+    let map = HeadingMap::new(
+        pose.position,
+        pose.orientation * glam::Vec3::Z,
+        query.tangent,
+        planet.radius,
+    );
+    let gate = (!race.finished)
+        .then(|| race.checkpoints.get(race.next_checkpoint))
+        .flatten()
+        .and_then(|&position| map.project(position));
+    let return_point = (planet::off_track_distance(&query, planet.track_width) > 0.0)
+        .then(|| map.project(query.sample.position))
+        .flatten();
+    let gate_color = GATE;
+    let return_color = RETURN;
     if let Some(point) = gate {
         ui.colored_label(
             gate_color,

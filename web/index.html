@@ -38,6 +38,23 @@
   <body>
     <div id="boot" role="status">Loading Redline…</div>
     <script type="module">
+      // Keep the race overlay's alternate key inside the game instead of
+      // moving browser focus. Escape keeps the browser's fullscreen behavior.
+      window.addEventListener(
+        "keydown",
+        (event) => {
+          if (
+            event.code === "Tab" &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            event.target instanceof HTMLCanvasElement
+          ) {
+            event.preventDefault();
+          }
+        },
+        true,
+      );
       const boot = document.getElementById("boot");
       try {
         // Check before downloading the game: a blocked WebGL context otherwise
