@@ -88,9 +88,9 @@ pub fn look(map: MapId) -> Look {
         },
         // Red-violet layered canyon strata under a deep dusky sky.
         MapId::VallesRun => Look {
-            terrain: [1.05, 0.52, 0.92],
-            lift: [0.06, 0.0, 0.05],
-            rock: [0.95, 0.42, 0.88],
+            terrain: [1.22, 0.78, 0.42],
+            lift: [0.05, 0.02, 0.0],
+            rock: [1.15, 0.72, 0.40],
             sky: [0.38, 0.28, 0.52],
             sky_lift: [8.0, 2.0, 14.0],
             haze: 1.28,
