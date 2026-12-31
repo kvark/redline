@@ -308,13 +308,14 @@ impl Game {
                     let ctx = egui_ctx.ctx().clone();
                     let max_h = (ctx.content_rect().height() - 80.0).max(120.0);
                     egui::Window::new("Race controls")
-                        .order(egui::Order::Tooltip)
+                        .order(egui::Order::Foreground)
                         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                         .collapsible(false)
                         .resizable(false)
                         .movable(false)
                         .default_width(360.0)
                         .show(&ctx, |ui| {
+                            ui.ctx().move_to_top(ui.layer_id());
                             egui::ScrollArea::vertical()
                                 .max_height(max_h)
                                 .show(ui, |ui| {

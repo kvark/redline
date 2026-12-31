@@ -75,7 +75,7 @@ fn bearing_label(point: glam::Vec2) -> &'static str {
     }
 }
 
-const RIBBON: egui::Color32 = egui::Color32::from_rgb(214, 206, 200);
+const RIBBON: egui::Color32 = egui::Color32::from_rgb(240, 236, 230);
 const GATE: egui::Color32 = egui::Color32::from_rgb(196, 170, 255);
 const RIVAL: egui::Color32 = egui::Color32::from_rgb(255, 130, 150);
 const RETURN: egui::Color32 = egui::Color32::from_rgb(255, 176, 64);
@@ -100,7 +100,7 @@ pub fn draw(
     let gate_color = GATE;
     let return_color = RETURN;
     let painter = painter.with_clip_rect(rect);
-    painter.rect_filled(rect, 6.0, egui::Color32::from_black_alpha(115));
+    painter.rect_filled(rect, 6.0, egui::Color32::from_black_alpha(150));
     painter.rect_stroke(
         rect,
         6.0,
