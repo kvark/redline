@@ -61,7 +61,7 @@ pub enum DecorationKind {
 pub fn generate(config: config::Planet, out_dir: &Path) -> GeneratedPlanet {
     let _ = std::fs::create_dir_all(out_dir);
     let (positions, faces) = icosphere(config.subdivisions);
-    let track_dirs = build_track_dirs(256, config.track_lat_amp);
+    let track_dirs = build_track_dirs(256, config.track_lat_amp, config.layout);
 
     let mut displaced = Vec::with_capacity(positions.len());
     let mut track_weights = Vec::with_capacity(positions.len());
@@ -169,6 +169,11 @@ pub fn generate(config: config::Planet, out_dir: &Path) -> GeneratedPlanet {
             .into_iter()
             .filter(|m| keep.contains(&m.name.as_str())),
     );
+    if config.layout == config::TrackLayout::Valles {
+        for mesh in &mut visual_meshes {
+            tint_valles(mesh);
+        }
+    }
     glb::write_glb(&planet_model, &visual_meshes).expect("failed to write planet glb");
 
     let stone_models = write_stone_models(out_dir, config.seed);
@@ -230,15 +235,43 @@ pub fn off_track_distance(query: &TrackQuery, track_width: f32) -> f32 {
     query.lateral.abs() - track_width * 0.5
 }
 
-fn build_track_dirs(count: usize, lat_amp: f32) -> Vec<glam::Vec3> {
+fn build_track_dirs(count: usize, lat_amp: f32, layout: config::TrackLayout) -> Vec<glam::Vec3> {
     (0..count)
         .map(|i| {
             let t = i as f32 / count as f32;
             let lon = t * consts::TAU;
-            let lat = lat_amp * (2.0 * lon).sin() + 0.08 * lat_amp * (5.0 * lon).sin();
+            let lat = match layout {
+                config::TrackLayout::Equator => {
+                    lat_amp * (2.0 * lon).sin() + 0.08 * lat_amp * (5.0 * lon).sin()
+                }
+                config::TrackLayout::Valles => valles_lat(lon, lat_amp),
+            };
             spherical(lat, lon)
         })
         .collect()
+}
+
+/// Long, gentle sweepers with one fast chicane on the back straight.
+fn valles_lat(lon: f32, lat_amp: f32) -> f32 {
+    let sweep = lat_amp * lon.sin() + 0.35 * lat_amp * (2.0 * lon + 0.6).sin();
+    let d = wrap_pi(lon - 4.15);
+    let window = (-(d * d) / 0.16).exp();
+    sweep + 0.085 * window * (d * 6.5).sin()
+}
+
+fn wrap_pi(a: f32) -> f32 {
+    let tau = consts::TAU;
+    (a + consts::PI).rem_euclid(tau) - consts::PI
+}
+
+/// Smooth jump-free crest, highest near longitude 1.7.
+fn valles_crest(dir: glam::Vec3, config: config::Planet) -> f32 {
+    if config.layout != config::TrackLayout::Valles {
+        return 0.0;
+    }
+    let lon = dir.x.atan2(dir.z);
+    let d = wrap_pi(lon - 1.7);
+    7.5 * (-(d * d) / 0.42).exp()
 }
 
 fn sample_track_surface(dirs: &[glam::Vec3], config: config::Planet) -> Vec<TrackSample> {
@@ -284,10 +317,12 @@ fn sample_height(dir: glam::Vec3, config: config::Planet, track: &[glam::Vec3]) 
     let track_weight = 1.0 - smoothstep(half * 0.62, half * 1.08, dist);
     // A wide runoff keeps leaving the road from becoming a cliff of FBM ridges.
     let shoulder_weight = 1.0 - smoothstep(half * 1.0, half * 3.6, dist);
-    let track_height = config.radius + config.height_amp * (0.68 * (broad - 0.48) + 0.10);
+    let crest = valles_crest(dir, config);
+    let track_height = config.radius + config.height_amp * (0.68 * (broad - 0.48) + 0.10) + crest;
     let runoff = config.radius
         + config.height_amp
-            * (1.02 * (continental - 0.48) + 0.26 * (rolling - 0.5) + 0.16 * mesa + 0.32 * craters);
+            * (1.02 * (continental - 0.48) + 0.26 * (rolling - 0.5) + 0.16 * mesa + 0.32 * craters)
+        + crest * shoulder_weight;
     let height = lerp(
         lerp(raw, runoff, shoulder_weight),
         track_height,
@@ -884,6 +919,26 @@ fn rotate_around(v: glam::Vec3, axis: glam::Vec3, angle: f32) -> glam::Vec3 {
     glam::Quat::from_axis_angle(axis.normalize_or_zero(), angle) * v
 }
 
+/// Shift canyon strata toward pale sandstone and a cooler shadow, and the
+/// ribbon toward a lighter hardpan, without touching boost or edge paints.
+fn tint_valles(mesh: &mut glb::MeshData) {
+    let name = mesh.name.as_str();
+    let (scale, lift) = if name.starts_with("track-grit") {
+        ([1.15, 1.05, 0.92], [0.04, 0.03, 0.02])
+    } else if name.starts_with("canyon-floor") {
+        ([0.72, 0.62, 0.78], [0.0, 0.0, 0.02])
+    } else if name.starts_with("mesa-strata") {
+        ([0.85, 0.78, 0.70], [0.06, 0.04, 0.02])
+    } else if name == "iron-outcrops" {
+        ([0.7, 0.62, 0.85], [0.02, 0.01, 0.04])
+    } else {
+        return;
+    };
+    for k in 0..3 {
+        mesh.base_color[k] = (mesh.base_color[k] * scale[k] + lift[k]).clamp(0.0, 1.0);
+    }
+}
+
 fn spherical(lat: f32, lon: f32) -> glam::Vec3 {
     let (sl, cl) = lat.sin_cos();
     let (so, co) = lon.sin_cos();
@@ -983,7 +1038,7 @@ mod tests {
     #[test]
     fn track_is_cleared() {
         let cfg = config::Planet::default();
-        let dirs = build_track_dirs(128, cfg.track_lat_amp);
+        let dirs = build_track_dirs(128, cfg.track_lat_amp, cfg.layout);
         let on_path = dirs[0];
         let (_, weight) = sample_height(on_path, cfg, &dirs);
         assert!(
@@ -998,7 +1053,7 @@ mod tests {
     #[test]
     fn terrain_and_track_have_broad_elevation_changes() {
         let cfg = config::Planet::default();
-        let track = build_track_dirs(256, cfg.track_lat_amp);
+        let track = build_track_dirs(256, cfg.track_lat_amp, cfg.layout);
         let track_heights = track
             .iter()
             .map(|&dir| sample_height(dir, cfg, &track).0)
@@ -1037,7 +1092,7 @@ mod tests {
     #[test]
     fn decorations_do_not_overflow() {
         let cfg = config::Planet::default();
-        let track = build_track_dirs(64, cfg.track_lat_amp)
+        let track = build_track_dirs(64, cfg.track_lat_amp, cfg.layout)
             .into_iter()
             .map(|normal| super::TrackSample {
                 position: normal * cfg.radius,
@@ -1062,5 +1117,54 @@ mod tests {
             let upward_lean = up.dot(radial);
             assert!(upward_lean > 0.75 && upward_lean < 0.99);
         }
+    }
+
+    #[test]
+    fn valles_is_longer_and_has_a_crest_and_chicane() {
+        let mars = menu_planet_len(config::Planet::default());
+        let valles_cfg = crate::menu::MapId::VallesRun.planet();
+        let valles = menu_planet_len(valles_cfg);
+        assert!(valles > mars * 1.25, "valles {valles} mars {mars}");
+
+        let dirs = build_track_dirs(256, valles_cfg.track_lat_amp, valles_cfg.layout);
+        let heights: Vec<f32> = dirs
+            .iter()
+            .map(|d| sample_height(*d, valles_cfg, &dirs).0)
+            .collect();
+        let lo = heights.iter().copied().fold(f32::INFINITY, f32::min);
+        let hi = heights.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert!(hi - lo > 4.0, "crest span {}", hi - lo);
+
+        // Chicane: lateral curvature changes sign in a short stretch.
+        let mut flips = 0;
+        let mut prev = 0.0f32;
+        for i in 0..dirs.len() {
+            let a = dirs[i];
+            let b = dirs[(i + 1) % dirs.len()];
+            let c = dirs[(i + 2) % dirs.len()];
+            let turn = (b - a).cross(c - b).dot(b);
+            if prev != 0.0 && turn.signum() != prev.signum() && turn.abs() > 1e-6 {
+                flips += 1;
+            }
+            if turn.abs() > 1e-6 {
+                prev = turn;
+            }
+        }
+        assert!(
+            flips >= 3,
+            "expected sweepers plus a chicane, flips {flips}"
+        );
+    }
+
+    fn menu_planet_len(cfg: config::Planet) -> f32 {
+        let dirs = build_track_dirs(256, cfg.track_lat_amp, cfg.layout);
+        let mut len = 0.0;
+        for i in 0..dirs.len() {
+            let a = dirs[i] * sample_height(dirs[i], cfg, &dirs).0;
+            let b_dir = dirs[(i + 1) % dirs.len()];
+            let b = b_dir * sample_height(b_dir, cfg, &dirs).0;
+            len += (b - a).length();
+        }
+        len
     }
 }

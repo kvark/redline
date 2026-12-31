@@ -822,7 +822,21 @@ pub fn write_model(
 ) -> Option<PathBuf> {
     let dirs: Vec<Vec3> = track.iter().map(|s| s.normal).collect();
     let ground = |up: Vec3| planet::surface_height(up, planet_cfg, &dirs);
-    let meshes = build(track, track_width, checkpoint_count, ground).finish();
+    let mut meshes = build(track, track_width, checkpoint_count, ground).finish();
+    if planet_cfg.layout == config::TrackLayout::Valles {
+        for mesh in &mut meshes {
+            // Keep amber edge paint and team colours; shift concrete and ochre.
+            if mesh.name.contains("Amber")
+                || mesh.name.contains("Team")
+                || mesh.name.contains("Magenta")
+            {
+                continue;
+            }
+            mesh.base_color[0] = (mesh.base_color[0] * 0.78 + 0.05).clamp(0.0, 1.0);
+            mesh.base_color[1] = (mesh.base_color[1] * 0.74 + 0.04).clamp(0.0, 1.0);
+            mesh.base_color[2] = (mesh.base_color[2] * 0.95 + 0.08).clamp(0.0, 1.0);
+        }
+    }
     if meshes.is_empty() {
         return None;
     }

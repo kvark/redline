@@ -122,6 +122,11 @@ fn moon(
 }
 
 pub fn sky(width: u32, height: u32) -> Vec<[u8; 4]> {
+    sky_for(width, height, false)
+}
+
+/// Canyon sky: cooler violet dome and pale dust, distinct from the equatorial dusk.
+pub fn sky_for(width: u32, height: u32, valles: bool) -> Vec<[u8; 4]> {
     let sun = planet::SUN_DIRECTION.normalize();
     let mut pixels = Vec::with_capacity((width * height) as usize);
     for y in 0..height {
@@ -179,6 +184,15 @@ pub fn sky(width: u32, height: u32) -> Vec<[u8; 4]> {
                 if let Some(lit) = moon(dir, center, radius, squash, sun) {
                     color = shown(lit);
                 }
+            }
+            if valles {
+                // Pull the butterscotch dusk toward a cool canyon twilight.
+                let cool = glam::Vec3::new(
+                    color.z * 0.55 + 36.0,
+                    color.y * 0.72 + 18.0,
+                    color.x * 0.42 + 78.0,
+                );
+                color = color.lerp(cool, 0.62);
             }
             pixels.push(texel(
                 color.clamp(glam::Vec3::ZERO, glam::Vec3::splat(255.0)),

@@ -246,7 +246,15 @@ impl Game {
         };
         engine.create_environment_map("mars-sky", sky_w, sky_h, &mars_sky::sky(sky_w, sky_h));
 
-        let active_map = menu::MapId::MarsClassic;
+        let active_map = cli.map.unwrap_or(menu::MapId::MarsClassic);
+        if active_map.planet().layout == config::TrackLayout::Valles {
+            engine.create_environment_map(
+                "valles-sky",
+                sky_w,
+                sky_h,
+                &mars_sky::sky_for(sky_w, sky_h, true),
+            );
+        }
         let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut engine, &assets, active_map);
 
@@ -400,7 +408,24 @@ impl Game {
         self.race = race;
         self.track_spacing = track_spacing(&self.planet.track);
         self.active_map = map;
+        self.apply_sky(map);
         self.chase.cut();
+    }
+
+    fn apply_sky(&mut self, map: menu::MapId) {
+        let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
+            (512, 256)
+        } else {
+            (1024, 512)
+        };
+        let valles = map.planet().layout == config::TrackLayout::Valles;
+        let name = if valles { "valles-sky" } else { "mars-sky" };
+        self.engine.create_environment_map(
+            name,
+            sky_w,
+            sky_h,
+            &mars_sky::sky_for(sky_w, sky_h, valles),
+        );
     }
 
     fn open_menu(&mut self) {
@@ -1465,6 +1490,8 @@ struct Cli {
     seconds: Option<f32>,
     /// `--championship` / `?championship=1`: a scripted race scores and saves.
     championship: bool,
+    /// Circuit key from the menu list, selected with --map.
+    map: Option<menu::MapId>,
 }
 
 #[derive(Clone, Copy)]
@@ -1548,6 +1575,7 @@ fn parse_cli() -> Cli {
         script: None,
         seconds: None,
         championship: false,
+        map: None,
     };
     let search = web_sys::window()
         .and_then(|window| window.location().search().ok())
@@ -1601,6 +1629,7 @@ fn parse_cli() -> Cli {
         script: None,
         seconds: None,
         championship: false,
+        map: None,
     };
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -1627,6 +1656,12 @@ fn parse_cli() -> Cli {
             }
             "--championship" => {
                 cli.championship = true;
+            }
+            "--map" => {
+                let key = args.next().unwrap_or_default();
+                cli.map = Some(
+                    menu::MapId::from_key(&key).unwrap_or_else(|| panic!("unknown map '{key}'")),
+                );
             }
             "--frame-dt" => {
                 cli.frame_dt = args.next().and_then(|value| value.parse().ok());

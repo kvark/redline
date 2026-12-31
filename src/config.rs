@@ -71,8 +71,17 @@ impl Default for Camera {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrackLayout {
+    #[default]
+    Equator,
+    /// Valles Marineris canyon run: long sweepers, a crest and a chicane.
+    Valles,
+}
+
 #[derive(Clone, Copy)]
 pub struct Planet {
+    pub layout: TrackLayout,
     pub radius: f32,
     pub subdivisions: u32,
     pub height_amp: f32,
@@ -94,6 +103,7 @@ impl Default for Planet {
             gravity: 20.0,
             seed: 0x4D415253,
             decoration_count: 360,
+            layout: TrackLayout::Equator,
         }
     }
 }
