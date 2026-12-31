@@ -143,7 +143,8 @@ pub fn spawn(
     let mut handles = Vec::new();
     for k in 0..count {
         let i = if landmark == Landmark::CanyonWall {
-            (planet.track.len() as f32 * canyon_slots[k].0) as usize
+            (planet.track.len() as f32 * canyon_slots.get(k).map(|slot| slot.0).unwrap_or(0.0))
+                as usize
         } else {
             planet.track.len() * (k + 1) / 48
         };
@@ -158,7 +159,7 @@ pub fn spawn(
                 1.2
             };
         let sign = if landmark == Landmark::CanyonWall {
-            canyon_slots[k].1
+            canyon_slots.get(k).map(|slot| slot.1).unwrap_or(1.0)
         } else if k % 2 == 0 {
             1.0
         } else {
