@@ -1150,6 +1150,7 @@ impl Game {
     }
 
     /// Seconds behind (+) / ahead of (−) the ghost at the player's spot on the lap.
+    #[allow(dead_code)]
     fn ghost_split(&self) -> Option<f32> {
         let session = self.ghost.as_ref()?;
         let lapper = &session.lapper;

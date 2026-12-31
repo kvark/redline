@@ -66,6 +66,7 @@ impl Race {
     }
 
     /// Elapsed time on the sector currently in progress (0 until the race starts).
+    #[allow(dead_code)]
     pub fn current_sector_time(&self) -> f32 {
         if !self.started || self.finished {
             return self.last_sector_time.unwrap_or(0.0);
@@ -82,6 +83,7 @@ impl Race {
         }
     }
 
+    #[allow(dead_code)]
     pub fn sector_count(&self) -> usize {
         self.checkpoints.len()
     }

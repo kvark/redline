@@ -78,6 +78,7 @@ impl GapTimer {
     }
 
     /// `racer`'s split: behind the leader, or clear of P2 when leading.
+    #[allow(dead_code)]
     pub fn split(&self, racer: usize) -> Option<Split> {
         let order = self.order();
         let leader = *order.first()?;

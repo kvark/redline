@@ -31,7 +31,13 @@ pub struct HudView {
 
 fn text(p: &Painter, at: Pos2, anchor: Align2, s: &str, size: f32, color: Color32) {
     let shadow = pos2(at.x + size * 0.05, at.y + size * 0.06);
-    p.text(shadow, anchor, s, FontId::proportional(size), Color32::from_black_alpha(180));
+    p.text(
+        shadow,
+        anchor,
+        s,
+        FontId::proportional(size),
+        Color32::from_black_alpha(180),
+    );
     p.text(at, anchor, s, FontId::proportional(size), color);
 }
 
@@ -73,7 +79,14 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
     let block = Rect::from_min_max(pos2(left, top), pos2(right, top + 62.0 * s));
     panel(p, block);
     let mid = left + w * 0.5;
-    text(p, pos2(left + 14.0 * s, top + 8.0 * s), Align2::LEFT_TOP, "POS", 11.0 * s, DIM);
+    text(
+        p,
+        pos2(left + 14.0 * s, top + 8.0 * s),
+        Align2::LEFT_TOP,
+        "POS",
+        11.0 * s,
+        DIM,
+    );
     text(
         p,
         pos2(left + 14.0 * s, top + 20.0 * s),
@@ -91,10 +104,20 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
         DIM,
     );
     p.line_segment(
-        [pos2(mid + 6.0 * s, top + 10.0 * s), pos2(mid + 6.0 * s, top + 52.0 * s)],
+        [
+            pos2(mid + 6.0 * s, top + 10.0 * s),
+            pos2(mid + 6.0 * s, top + 52.0 * s),
+        ],
         Stroke::new(1.0_f32, Color32::from_white_alpha(40)),
     );
-    text(p, pos2(mid + 20.0 * s, top + 8.0 * s), Align2::LEFT_TOP, "LAP", 11.0 * s, DIM);
+    text(
+        p,
+        pos2(mid + 20.0 * s, top + 8.0 * s),
+        Align2::LEFT_TOP,
+        "LAP",
+        11.0 * s,
+        DIM,
+    );
     text(
         p,
         pos2(mid + 20.0 * s, top + 20.0 * s),
@@ -113,7 +136,11 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
     );
     for i in 0..v.laps.min(8) {
         let x = right - 14.0 * s - i as f32 * 11.0 * s;
-        let c = if i < v.lap { WHITE } else { Color32::from_white_alpha(50) };
+        let c = if i < v.lap {
+            WHITE
+        } else {
+            Color32::from_white_alpha(50)
+        };
         p.circle_filled(pos2(x, top + 12.0 * s), 3.2 * s, c);
     }
 
@@ -121,7 +148,14 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
     let t0 = block.bottom() + 6.0 * s;
     let times = Rect::from_min_max(pos2(left, t0), pos2(right, t0 + 50.0 * s));
     panel(p, times);
-    text(p, pos2(left + 14.0 * s, t0 + 7.0 * s), Align2::LEFT_TOP, "LAP TIME", 11.0 * s, DIM);
+    text(
+        p,
+        pos2(left + 14.0 * s, t0 + 7.0 * s),
+        Align2::LEFT_TOP,
+        "LAP TIME",
+        11.0 * s,
+        DIM,
+    );
     text(
         p,
         pos2(left + 14.0 * s, t0 + 20.0 * s),
@@ -169,7 +203,14 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
         );
     }
     if share > 0.001 {
-        arc(p, c, r, a0, a0 + (a1 - a0) * share, Stroke::new(7.0 * s, WHITE));
+        arc(
+            p,
+            c,
+            r,
+            a0,
+            a0 + (a1 - a0) * share,
+            Stroke::new(7.0 * s, WHITE),
+        );
     }
     let tip = a0 + (a1 - a0) * share;
     let d = vec2(tip.cos(), tip.sin());
@@ -185,7 +226,14 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
         52.0 * s,
         WHITE,
     );
-    text(p, c + vec2(0.0, 26.0 * s), Align2::CENTER_CENTER, "M/S", 12.0 * s, DIM);
+    text(
+        p,
+        c + vec2(0.0, 26.0 * s),
+        Align2::CENTER_CENTER,
+        "M/S",
+        12.0 * s,
+        DIM,
+    );
 
     let bw = r * 1.6;
     let by = c.y + r * 0.78;
@@ -193,7 +241,10 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
     p.rect_filled(bar, 2.0 * s, TRACK);
     let boost = v.boost.clamp(0.0, 1.0);
     if boost > 0.01 {
-        let fill = Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * boost, bar.bottom()));
+        let fill = Rect::from_min_max(
+            bar.min,
+            pos2(bar.left() + bar.width() * boost, bar.bottom()),
+        );
         p.rect_filled(fill, 2.0 * s, CYAN);
     }
     text(
@@ -221,27 +272,34 @@ pub fn draw_hud(p: &Painter, rect: Rect, v: &HudView) {
 
 /// Subtle glare and lens flare when the camera faces the sun.
 /// `sun_view` is the sun direction in view space (camera looks down -Z).
+/// The chase camera usually keeps the high sun above the frame, so the glare
+/// is driven by how directly the camera faces the sun and is clamped to the
+/// screen edge rather than requiring the disc to be on screen.
 pub fn draw_sun(p: &Painter, rect: Rect, sun_view: glam::Vec3, cam_up_dot_sun: f32, fov_y: f32) {
-    if sun_view.z >= -0.05 {
+    let dir = sun_view.normalize_or_zero();
+    if dir.z >= -0.08 {
         return;
     }
     let horizon = ((cam_up_dot_sun + 0.12) / 0.2).clamp(0.0, 1.0);
     if horizon <= 0.0 {
         return;
     }
-    let tan = (fov_y * 0.5).tan();
-    let aspect = rect.width() / rect.height().max(1.0);
-    let nx = sun_view.x / -sun_view.z / (tan * aspect);
-    let ny = sun_view.y / -sun_view.z / tan;
-    // Allow the sun a little past the frame: glare still spills in from the edge.
-    let facing = (1.0 - (nx * nx + ny * ny).sqrt() / 1.8).clamp(0.0, 1.0);
-    let k = facing * facing * horizon;
-    if k <= 0.01 {
+    let facing = ((-dir.z - 0.05) / 0.55).clamp(0.0, 1.0);
+    let k = facing * horizon;
+    if k <= 0.02 {
         return;
     }
+    let tan = (fov_y * 0.5).tan().max(0.05);
+    let aspect = rect.width() / rect.height().max(1.0);
+    let mut nx = dir.x / -dir.z / (tan * aspect);
+    let mut ny = dir.y / -dir.z / tan;
+    // Keep the glare source on or just past the frame, even when the sun
+    // sits well above the chase camera's view.
+    nx = nx.clamp(-0.95, 0.95);
+    ny = ny.clamp(-0.82, 0.82);
     let sun = rect.center() + vec2(nx, -ny) * rect.height() * 0.5;
     let h = rect.height();
-    for (radius, a) in [(0.05, 70.0), (0.11, 36.0), (0.2, 16.0), (0.34, 6.0)] {
+    for (radius, a) in [(0.07, 150.0), (0.15, 80.0), (0.28, 36.0), (0.46, 14.0)] {
         p.circle_filled(
             sun,
             h * radius,
@@ -259,22 +317,22 @@ pub fn draw_sun(p: &Painter, rect: Rect, sun_view: glam::Vec3, cam_up_dot_sun: f
         p.circle_filled(
             at,
             h * radius,
-            Color32::from_rgba_unmultiplied(tint[0], tint[1], tint[2], (34.0 * k) as u8),
+            Color32::from_rgba_unmultiplied(tint[0], tint[1], tint[2], (78.0 * k) as u8),
         );
         p.circle_stroke(
             at,
             h * radius,
             Stroke::new(
                 1.0_f32,
-                Color32::from_rgba_unmultiplied(tint[0], tint[1], tint[2], (40.0 * k) as u8),
+                Color32::from_rgba_unmultiplied(tint[0], tint[1], tint[2], (90.0 * k) as u8),
             ),
         );
     }
-    let streak = Rect::from_center_size(sun, vec2(h * 0.7, h * 0.006));
+    let streak = Rect::from_center_size(sun, vec2(h * 0.75, h * 0.007));
     p.rect_filled(
         streak,
         h * 0.003,
-        Color32::from_rgba_unmultiplied(255, 226, 190, (40.0 * k) as u8),
+        Color32::from_rgba_unmultiplied(255, 226, 190, (100.0 * k) as u8),
     );
 }
 
