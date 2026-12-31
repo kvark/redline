@@ -10,7 +10,7 @@ pub enum Landmark {
     MarsInSky,
     /// Pale frost shelves on the Hellas basin floor.
     FrostShelf,
-    /// Dark caldera rim blocks above the Olympus climb.
+    /// Pale caldera rim blocks above the Olympus climb.
     CalderaRim,
 }
 
@@ -47,20 +47,20 @@ pub fn look(map: MapId) -> Look {
         MapId::MarsClassic => EQUATOR,
         // Grey regolith, thin pale sky.
         MapId::PhobosTight => Look {
-            terrain: [0.62, 0.66, 0.72],
-            lift: [0.05, 0.05, 0.06],
-            rock: [0.55, 0.58, 0.64],
-            sky: [0.55, 0.58, 0.78],
-            sky_lift: [8.0, 8.0, 16.0],
+            terrain: [0.38, 0.42, 0.52],
+            lift: [0.10, 0.10, 0.12],
+            rock: [0.36, 0.40, 0.48],
+            sky: [0.42, 0.46, 0.72],
+            sky_lift: [6.0, 8.0, 22.0],
             haze: 0.45,
             haze_color: [0.75, 0.76, 0.86],
             landmark: Landmark::MarsInSky,
         },
         // Pale ochre basin with a frosty floor.
         MapId::HellasWide => Look {
-            terrain: [1.18, 1.08, 0.82],
-            lift: [0.08, 0.07, 0.05],
-            rock: [1.05, 0.98, 0.78],
+            terrain: [1.35, 1.18, 0.72],
+            lift: [0.16, 0.14, 0.08],
+            rock: [1.2, 1.08, 0.7],
             sky: [1.05, 1.0, 0.86],
             sky_lift: [10.0, 8.0, 4.0],
             haze: 1.45,
@@ -69,10 +69,10 @@ pub fn look(map: MapId) -> Look {
         },
         // Darker rock and a thinner, darker sky at altitude.
         MapId::OlympusClimb => Look {
-            terrain: [0.78, 0.62, 0.58],
-            lift: [0.0, 0.0, 0.01],
-            rock: [0.7, 0.58, 0.55],
-            sky: [0.62, 0.55, 0.72],
+            terrain: [0.55, 0.42, 0.46],
+            lift: [0.0, 0.0, 0.02],
+            rock: [0.48, 0.38, 0.42],
+            sky: [0.42, 0.36, 0.58],
             sky_lift: [0.0, 0.0, 6.0],
             haze: 0.35,
             haze_color: [0.7, 0.62, 0.78],

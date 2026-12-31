@@ -199,14 +199,11 @@ pub fn sky_look(width: u32, height: u32, look: crate::look::Look) -> Vec<[u8; 4]
                 color = color.lerp(haze, horizon * haze_mix.abs() * 0.35);
             }
             if look.landmark == crate::look::Landmark::MarsInSky {
-                let mars_dir = glam::Vec3::new(-0.35, 0.42, -0.84).normalize();
+                let mars_dir = glam::Vec3::new(-0.36, -0.61, -0.71).normalize();
                 let ang = dir.dot(mars_dir).clamp(-1.0, 1.0).acos();
-                let radius = 0.22;
+                let radius = 0.32;
                 if ang < radius {
-                    let n = (1.0 - (ang / radius).powi(2)).max(0.0).sqrt();
-                    let lit = (0.35 + 0.65 * n).clamp(0.0, 1.0);
-                    let disc = glam::Vec3::new(196.0, 92.0, 58.0) * lit;
-                    color = disc;
+                    color = glam::Vec3::new(214.0, 104.0, 62.0);
                 }
             }
             pixels.push(texel(

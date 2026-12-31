@@ -56,8 +56,8 @@ fn box_mesh(name: &str, half: [f32; 3], color: [f32; 4]) -> crate::glb::MeshData
 /// Writes a landmark model, or None when this circuit has no ground landmark.
 pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
     let mesh = match landmark {
-        Landmark::FrostShelf => box_mesh("frost-shelf", [7.0, 0.35, 3.2], [0.78, 0.82, 0.84, 1.0]),
-        Landmark::CalderaRim => box_mesh("caldera-rim", [2.4, 5.5, 1.6], [0.16, 0.10, 0.11, 1.0]),
+        Landmark::FrostShelf => box_mesh("frost-shelf", [7.0, 1.6, 4.0], [0.90, 0.94, 0.96, 1.0]),
+        Landmark::CalderaRim => box_mesh("caldera-rim", [4.5, 14.0, 3.2], [0.78, 0.70, 0.62, 1.0]),
         Landmark::None | Landmark::MarsInSky => return None,
     };
     let path = out_dir.join("landmark.glb");
@@ -83,25 +83,32 @@ pub fn spawn(
         .into_owned();
     let dirs: Vec<glam::Vec3> = planet.track.iter().map(|s| s.normal).collect();
     let count = match landmark {
-        Landmark::FrostShelf => 3,
-        Landmark::CalderaRim => 7,
+        Landmark::FrostShelf => 4,
+        Landmark::CalderaRim => 5,
         _ => 0,
     };
     let mut handles = Vec::new();
     for k in 0..count {
-        let i = planet.track.len() * (k + 2) / (count + 3);
+        let i = planet.track.len() * (k + 1) / 48;
         let sample = &planet.track[i % planet.track.len()];
         let side = sample.normal.cross(sample.tangent).normalize_or_zero();
         let gap = planet.track_width * 0.5
             + if landmark == Landmark::CalderaRim {
-                16.0
+                6.0
             } else {
-                8.0
+                1.2
             };
         let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
-        let mut dir = (sample.position + side * gap * sign).normalize_or_zero();
+        let ahead = sample.tangent
+            * (if landmark == Landmark::CalderaRim {
+                48.0
+            } else {
+                70.0
+            } + k as f32 * 18.0);
+        let mut dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
         if landmark == Landmark::CalderaRim {
-            dir = (sample.position + side * gap * sign + sample.normal * 2.0).normalize_or_zero();
+            dir = (sample.position + ahead + side * gap * sign + sample.normal * 2.0)
+                .normalize_or_zero();
         }
         let height = crate::planet::surface_height(dir, planet_cfg, &dirs);
         let position = dir
