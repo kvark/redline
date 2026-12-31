@@ -246,7 +246,16 @@ impl Game {
         };
         engine.create_environment_map("mars-sky", sky_w, sky_h, &mars_sky::sky(sky_w, sky_h));
 
-        let active_map = menu::MapId::MarsClassic;
+        let active_map = cli.map.unwrap_or(menu::MapId::MarsClassic);
+        if active_map != menu::MapId::MarsClassic {
+            let look = crate::look::look(active_map);
+            engine.create_environment_map(
+                "circuit-sky",
+                sky_w,
+                sky_h,
+                &mars_sky::sky_look(sky_w, sky_h, look),
+            );
+        }
         let (planet, planet_cfg, world_handles, trackside_life, spawn, race, boost_pads) =
             populate_world(&mut engine, &assets, active_map);
 
@@ -400,6 +409,31 @@ impl Game {
         self.race = race;
         self.track_spacing = track_spacing(&self.planet.track);
         self.active_map = map;
+        if map != menu::MapId::MarsClassic {
+            let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
+                (512, 256)
+            } else {
+                (1024, 512)
+            };
+            self.engine.create_environment_map(
+                "circuit-sky",
+                sky_w,
+                sky_h,
+                &mars_sky::sky_look(sky_w, sky_h, crate::look::look(map)),
+            );
+        } else {
+            let (sky_w, sky_h) = if cfg!(target_arch = "wasm32") {
+                (512, 256)
+            } else {
+                (1024, 512)
+            };
+            self.engine.create_environment_map(
+                "mars-sky",
+                sky_w,
+                sky_h,
+                &mars_sky::sky(sky_w, sky_h),
+            );
+        }
         self.chase.cut();
     }
 
@@ -1465,6 +1499,7 @@ struct Cli {
     seconds: Option<f32>,
     /// `--championship` / `?championship=1`: a scripted race scores and saves.
     championship: bool,
+    map: Option<menu::MapId>,
 }
 
 #[derive(Clone, Copy)]
@@ -1548,6 +1583,7 @@ fn parse_cli() -> Cli {
         script: None,
         seconds: None,
         championship: false,
+        map: None,
     };
     let search = web_sys::window()
         .and_then(|window| window.location().search().ok())
@@ -1601,6 +1637,7 @@ fn parse_cli() -> Cli {
         script: None,
         seconds: None,
         championship: false,
+        map: None,
     };
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -1627,6 +1664,13 @@ fn parse_cli() -> Cli {
             }
             "--championship" => {
                 cli.championship = true;
+            }
+            "--map" => {
+                let key = args.next().unwrap_or_default();
+                cli.map = menu::MapId::ALL.into_iter().find(|id| id.key() == key);
+                if cli.map.is_none() {
+                    panic!("unknown map '{key}'");
+                }
             }
             "--frame-dt" => {
                 cli.frame_dt = args.next().and_then(|value| value.parse().ok());
@@ -1780,7 +1824,7 @@ fn populate_world(
     let planet_cfg = map.planet();
     let generated = assets.join("generated");
     let gen_started = time::Instant::now();
-    let planet = planet::generate(planet_cfg, &generated);
+    let planet = planet::generate(planet_cfg, &generated, crate::look::look(map));
     log::info!(
         "generated {} in {:.1}ms ({} decorations, {} track samples, {:.0}m lap, {:.1}m ribbon)",
         map.label(),
@@ -1861,6 +1905,14 @@ fn populate_world(
     }
 
     world_handles.extend(spawn_props(engine, &planet));
+    world_handles.extend(crate::landmark::spawn(
+        engine,
+        assets,
+        &generated,
+        &planet,
+        planet_cfg,
+        crate::look::look(map).landmark,
+    ));
     let race_cfg = config::Race::default();
     let boost_pads = boost_pad::place(
         &planet.track,

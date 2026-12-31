@@ -122,6 +122,14 @@ fn moon(
 }
 
 pub fn sky(width: u32, height: u32) -> Vec<[u8; 4]> {
+    sky_look(
+        width,
+        height,
+        crate::look::look(crate::menu::MapId::MarsClassic),
+    )
+}
+
+pub fn sky_look(width: u32, height: u32, look: crate::look::Look) -> Vec<[u8; 4]> {
     let sun = planet::SUN_DIRECTION.normalize();
     let mut pixels = Vec::with_capacity((width * height) as usize);
     for y in 0..height {
@@ -178,6 +186,27 @@ pub fn sky(width: u32, height: u32) -> Vec<[u8; 4]> {
                 // Moons keep the on-screen look they had as raw texels.
                 if let Some(lit) = moon(dir, center, radius, squash, sun) {
                     color = shown(lit);
+                }
+            }
+            if look.sky != [1.0, 1.0, 1.0] || look.sky_lift != [0.0; 3] {
+                color = glam::Vec3::new(
+                    color.x * look.sky[0] + look.sky_lift[0],
+                    color.y * look.sky[1] + look.sky_lift[1],
+                    color.z * look.sky[2] + look.sky_lift[2],
+                );
+                let haze_mix = (look.haze - 1.0).clamp(-0.8, 0.8);
+                let haze = glam::Vec3::from_array(look.haze_color) * 180.0;
+                color = color.lerp(haze, horizon * haze_mix.abs() * 0.35);
+            }
+            if look.landmark == crate::look::Landmark::MarsInSky {
+                let mars_dir = glam::Vec3::new(-0.35, 0.42, -0.84).normalize();
+                let ang = dir.dot(mars_dir).clamp(-1.0, 1.0).acos();
+                let radius = 0.22;
+                if ang < radius {
+                    let n = (1.0 - (ang / radius).powi(2)).max(0.0).sqrt();
+                    let lit = (0.35 + 0.65 * n).clamp(0.0, 1.0);
+                    let disc = glam::Vec3::new(196.0, 92.0, 58.0) * lit;
+                    color = disc;
                 }
             }
             pixels.push(texel(
