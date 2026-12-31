@@ -908,29 +908,32 @@ impl Game {
         if !edge_dust::wind_gate(self.step_index) {
             return;
         }
+        let granted = self.wind_ledger.reserve(self.sim_time, 3);
+        if granted == 0 {
+            return;
+        }
         let pose = self.vehicle.pose(&self.engine);
         let track = &self.planet.track;
-        let query = planet::query_track(pose.position, track);
+        let (index, _) = planet::track_progress(pose.position, track);
         let k = self.step_index as usize / 6;
-        let sample = track[(query.index + 5 + (k * 3) % 8) % track.len()];
-        let up = sample.position.normalize_or_zero();
+        // One spread burst per gate; successive bursts cover the ribbon width.
+        let sample = track[(index + (k * 5) % 11) % track.len()];
+        let up = sample.normal;
         let side = up.cross(sample.tangent).normalize_or_zero();
-        // Horizontal crosswind with a varying angle; particles never climb.
-        let lean = ((k % 5) as f32 - 2.0) * 0.18;
+        let lateral = (((k * 3) % 7) as f32 / 6.0 - 0.5) * self.planet.track_width;
+        let dir = (sample.position + side * lateral).normalize_or_zero();
+        let height = 0.75 + 0.12 * (k % 3) as f32;
+        let at = dir * (sample.position.length() + height);
+        let lean = ((k % 5) as f32 - 2.0) * 0.25;
         let wind = (side + sample.tangent * lean)
             .reject_from(up)
             .normalize_or_zero();
-        let granted = self.wind_ledger.reserve(self.sim_time, 3);
         if let Some(system) = self.engine.particle_system_mut(self.wind_dust) {
             system.axis = wind.into();
             system.effect.particle.color = edge_dust::wind_color(up);
         }
-        for j in 0..granted {
-            let lateral = (j as f32 * 0.3 - 0.4) * self.planet.track_width;
-            let dir = (sample.position + side * lateral).normalize_or_zero();
-            let at = dir * (sample.position.length() + 0.3);
-            self.engine.particle_burst(self.wind_dust, 1, at.into());
-        }
+        self.engine
+            .particle_burst(self.wind_dust, granted, at.into());
     }
 
     fn update_vehicle_controls(&mut self, dt: f32) {

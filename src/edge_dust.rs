@@ -119,13 +119,13 @@ pub fn wind_effect() -> blade_particle::ParticleEffect {
         emitter: blade_particle::Emitter {
             rate: 0.0,
             burst_count: 0,
-            shape: blade_particle::EmitterShape::Point,
+            shape: blade_particle::EmitterShape::Sphere { radius: 0.8 },
             cone_angle: 0.06,
         },
         particle: blade_particle::ParticleConfig {
             life: [1.0, WIND_LIFE_MAX],
             speed: [1.5, 3.0],
-            scale: [0.04, 0.09],
+            scale: [0.28, 0.48],
             color: blade_particle::ColorConfig::Solid([164, 98, 66, 90]),
         },
     }
@@ -134,9 +134,9 @@ pub fn wind_effect() -> blade_particle::ParticleEffect {
 /// Particles are unlit, so dim them away from the sun.
 pub fn wind_color(up: glam::Vec3) -> blade_particle::ColorConfig {
     let day = ((up.dot(crate::planet::SUN_DIRECTION.normalize()) + 0.1) / 0.4).clamp(0.0, 1.0);
-    let dim = 0.32 + 0.68 * day;
+    let dim = 0.40 + 0.60 * day;
     let [r, g, b] = [164.0, 98.0, 66.0].map(|c| (c * dim) as u8);
-    blade_particle::ColorConfig::Solid([r, g, b, (55.0 + 35.0 * day) as u8])
+    blade_particle::ColorConfig::Solid([r, g, b, (175.0 - 25.0 * day) as u8])
 }
 
 pub fn wind_gate(step: u32) -> bool {
