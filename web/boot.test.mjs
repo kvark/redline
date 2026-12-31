@@ -23,7 +23,15 @@ async function runBoot(options = {}) {
       this.role = value;
     },
   };
+  const listeners = {};
+  class HTMLCanvasElement {}
   const context = createContext({
+    window: {
+      addEventListener(type, handler) {
+        listeners[type] = handler;
+      },
+    },
+    HTMLCanvasElement,
     document: {
       getElementById(id) {
         assert.equal(id, "boot");
@@ -81,7 +89,7 @@ async function runBoot(options = {}) {
   } catch (err) {
     error = err;
   }
-  return { boot, events, error };
+  return { boot, events, error, listeners, HTMLCanvasElement };
 }
 
 test("successful startup releases the probe before importing and starting the game", async () => {
@@ -166,4 +174,25 @@ test("missing boot markup does not mask the original initialization error", asyn
   const failure = new Error("WASM failed");
   const { error } = await runBoot({ missingBoot: true, initError: failure });
   assert.equal(error, failure);
+});
+
+test("Tab stays in the game canvas and Escape keeps browser fullscreen behavior", async () => {
+  const { listeners, HTMLCanvasElement } = await runBoot();
+  const prevented = (code, target, extra = {}) => {
+    let called = false;
+    listeners.keydown({
+      code,
+      target,
+      preventDefault() {
+        called = true;
+      },
+      ...extra,
+    });
+    return called;
+  };
+  const canvas = new HTMLCanvasElement();
+  assert.equal(prevented("Tab", canvas), true);
+  assert.equal(prevented("Escape", canvas), false);
+  assert.equal(prevented("Tab", canvas, { ctrlKey: true }), false);
+  assert.equal(prevented("Tab", {}), false);
 });
