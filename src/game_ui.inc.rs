@@ -17,7 +17,8 @@ impl Game {
             ..
         } = *event
         {
-            if self.in_menu && cfg!(not(target_arch = "wasm32")) {
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.in_menu {
                 return Err(QuitEvent);
             }
         }
