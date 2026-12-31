@@ -274,6 +274,7 @@ impl Game {
         );
 
         let spacing = track_spacing(&planet.track);
+        let hud_lapper = ghost::Lapper::new(active_map.key(), spacing * planet.track.len() as f32);
         let mut ghost = ghost_session(cli.script.is_some(), cli.smoke_frames.is_some());
         if let Some(session) = ghost.as_mut() {
             session.begin(active_map.key(), spacing * planet.track.len() as f32);
@@ -367,7 +368,7 @@ impl Game {
             launch: wants_lights(cli.script, cli.smoke_frames)
                 .then(|| launch::Start::new(ai_count, 0)),
             gap_timer: split::GapTimer::default(),
-            hud_lapper: ghost::Lapper::new(active_map.key(), spacing * planet.track.len() as f32),
+            hud_lapper,
             race_seed: 0,
             freeze_at: cli.freeze_at,
             frame_ms: Vec::new(),
@@ -1188,7 +1189,9 @@ impl Game {
         if pose.is_some() && self.ghost_object.is_none() {
             let assets = assets_dir();
             let Some(model) = ghost::write_model(&assets.join("generated")) else {
-                self.ghost = None;
+                if let Some(session) = self.ghost.take() {
+                    self.hud_lapper = session.lapper;
+                }
                 return;
             };
             let object = blade_engine::config::Object {

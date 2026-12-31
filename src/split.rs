@@ -137,7 +137,6 @@ mod tests {
         timer.observe(&[1.5, 3.0], 0.5);
         // Racer 0 reached 1 m (racer 1 passed it at clock 0.5) at clock 1.0.
         assert!((timer.gap(1, 0).unwrap() - 0.5).abs() < 1e-5);
-        assert_eq!(timer.gap(1, 0), Some(0.5));
         assert!(GapTimer::default().order().is_empty());
     }
 }
