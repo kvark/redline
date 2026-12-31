@@ -125,94 +125,63 @@ fn extruded_polygon(slab: &Slab) -> crate::glb::MeshData {
     }
 }
 
-/// Stepped canyon wall after the layered upper walls of Valles Marineris:
-/// irregular ledges of varied depth, slight overhangs, and talus at the base.
+/// Stepped canyon wall after the layered upper walls of Valles Marineris.
+/// Each ledge is a run of short, irregular chunks so the long face breaks up,
+/// with varied depth, slight overhangs, and talus at the base.
 fn canyon_wall() -> Vec<crate::glb::MeshData> {
-    // radius [across, along], y0, y1, offset, top scale, colour.
+    // radius [across, along], y0, y1, across offset, top scale, colour.
     let layers = [
-        (
-            [4.8, 34.0],
-            0.0,
-            5.6,
-            [0.0, 0.0, 0.0],
-            0.96,
-            [0.55, 0.16, 0.38, 1.0],
-        ),
-        (
-            [4.2, 29.5],
-            5.2,
-            10.8,
-            [1.1, 0.0, 0.6],
-            1.06,
-            [0.86, 0.34, 0.58, 1.0],
-        ),
-        (
-            [3.4, 24.0],
-            10.4,
-            15.6,
-            [-1.0, 0.0, -0.5],
-            0.94,
-            [0.62, 0.18, 0.46, 1.0],
-        ),
-        (
-            [2.8, 18.5],
-            15.2,
-            20.4,
-            [1.3, 0.0, 0.4],
-            1.08,
-            [0.95, 0.48, 0.68, 1.0],
-        ),
-        (
-            [2.0, 12.5],
-            20.0,
-            25.2,
-            [0.2, 0.0, 0.1],
-            0.90,
-            [0.70, 0.24, 0.52, 1.0],
-        ),
+        ([5.0, 12.0], 0.0, 5.4, 0.0, 0.94, [0.55, 0.16, 0.38, 1.0]),
+        ([4.3, 10.5], 4.8, 10.6, 1.2, 1.08, [0.86, 0.34, 0.58, 1.0]),
+        ([3.6, 9.0], 10.0, 15.4, -1.1, 0.92, [0.62, 0.18, 0.46, 1.0]),
+        ([2.9, 7.4], 14.8, 20.2, 1.4, 1.10, [0.95, 0.48, 0.68, 1.0]),
+        ([2.1, 5.6], 19.6, 25.0, 0.2, 0.86, [0.70, 0.24, 0.52, 1.0]),
     ];
-    let mut meshes: Vec<_> = layers
-        .iter()
-        .enumerate()
-        .map(|(i, &(radius, y0, y1, offset, top_scale, color))| {
-            extruded_polygon(&Slab {
-                name: format!("canyon-stratum-{i}"),
-                radius,
-                sides: 14,
+    let mut meshes = Vec::new();
+    for (i, &(radius, y0, y1, across, top_scale, color)) in layers.iter().enumerate() {
+        let chunks = 3 - (i / 3);
+        let span = radius[1] * 1.55;
+        for c in 0..chunks {
+            let along = (c as f32 - (chunks as f32 - 1.0) * 0.5) * span;
+            let depth = 1.0 + 0.18 * ((i + c) % 3) as f32 - 0.12 * (c % 2) as f32;
+            meshes.push(extruded_polygon(&Slab {
+                name: format!("canyon-stratum-{i}-{c}"),
+                radius: [radius[0] * depth, radius[1] * (0.92 + 0.08 * c as f32)],
+                sides: 9,
                 y0,
-                y1,
-                jitter: 0.16,
-                seed: 0x5641_4C00 + i as u32 * 17,
-                offset,
-                tilt: [0.0, 0.0],
+                y1: y1 + 0.35 * ((c + i) % 2) as f32,
+                jitter: 0.26,
+                seed: 0x5641_4C00 + i as u32 * 17 + c as u32 * 5,
+                offset: [across + 0.7 * (c as f32 - 1.0), 0.0, along],
+                tilt: [0.0, 0.04 * (c as f32 - 1.0)],
                 top_scale,
                 color,
-            })
-        })
-        .collect();
+            }));
+        }
+    }
     // Talus shed from the wall, piled along the base.
     for (i, (along, across, size)) in [
-        (-22.0, 5.2, 2.4),
-        (-12.0, -5.6, 1.8),
-        (-3.0, 6.0, 2.8),
-        (8.0, -5.2, 2.1),
-        (18.0, 5.4, 2.5),
-        (26.0, -4.6, 1.6),
+        (-24.0, 5.6, 2.6),
+        (-14.0, -6.0, 2.0),
+        (-4.0, 6.4, 3.0),
+        (7.0, -5.6, 2.2),
+        (17.0, 5.8, 2.7),
+        (26.0, -5.0, 1.8),
     ]
     .into_iter()
     .enumerate()
     {
         meshes.push(extruded_polygon(&Slab {
             name: format!("canyon-talus-{i}"),
-            radius: [size, size * 1.6],
+            radius: [size, size * 1.5],
             sides: 7,
             y0: 0.0,
-            y1: size * 0.7,
-            jitter: 0.28,
+            y1: size * 0.75,
+            jitter: 0.32,
             seed: 0x5441_4C00 + i as u32 * 31,
             offset: [across, 0.0, along],
-            tilt: [0.12 * if i % 2 == 0 { 1.0 } else { -1.0 }, 0.08],
-            top_scale: 0.45,
+            tilt: [0.16 * if i % 2 == 0 { 1.0 } else { -1.0 }, 0.1],
+            top_scale: 0.42,
             color: [0.48, 0.20, 0.32, 1.0],
         }));
     }
