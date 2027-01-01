@@ -607,7 +607,7 @@ self.callout_stack = Default::default();
                         if opacity < 1.0 {
                             ui.multiply_opacity(opacity);
                         }
-                        let mut content = |ui: &mut egui::Ui| {
+                        let content = |ui: &mut egui::Ui| {
                             ui.add(
                                 egui::Label::new(
                                     egui::RichText::new(title).size(size).strong().color(color),
