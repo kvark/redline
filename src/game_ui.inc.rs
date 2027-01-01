@@ -297,13 +297,21 @@ impl Game {
             if self.in_menu {
                 self.populate_menu(egui_ctx);
             } else {
+                let callout_y = center_callout_y(
+                    self.launch.as_ref().and_then(|s| s.banner()).is_some(),
+                    self.vehicle
+                        .pad_boost_intensity()
+                        .max(self.launch_thrust())
+                        .max(self.vehicle.ribbon_boost_intensity()),
+                    self.start_countdown.is_none() && self.lap_callout.is_some(),
+                );
                 self.populate_countdown(egui_ctx);
-                self.populate_launch_banner(egui_ctx);
-                self.populate_lap_callout(egui_ctx);
+                self.populate_launch_banner(egui_ctx, callout_y[0]);
+                self.populate_lap_callout(egui_ctx, callout_y[2]);
                 self.populate_results(egui_ctx);
                 // Explicit layers: lines on Background, BOOST on Foreground.
                 self.populate_speed_lines(egui_ctx);
-                self.populate_boost_indicator(egui_ctx);
+                self.populate_boost_indicator(egui_ctx, callout_y[1]);
                 self.populate_race_hud(egui_ctx);
                 if self.race_overlay.is_some() {
                     let ctx = egui_ctx.ctx().clone();
@@ -437,7 +445,7 @@ impl Game {
         painter.add(egui::Shape::mesh(mesh));
     }
 
-    fn populate_boost_indicator(&self, ui: &egui::Ui) {
+    fn populate_boost_indicator(&self, ui: &egui::Ui, y: f32) {
         let pad = self.vehicle.pad_boost_intensity().max(self.launch_thrust());
         let rejoin = self.vehicle.ribbon_boost_intensity();
         let level = pad.max(rejoin);
@@ -451,8 +459,7 @@ impl Game {
             egui::Color32::from_rgba_unmultiplied(255, 170, 70, alpha)
         };
         egui::Area::new(egui::Id::new("boost_indicator"))
-            // Upper third: over the sky, clear of the dust and lap banners.
-            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 64.0))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, y))
             .order(egui::Order::Foreground)
             .interactable(false)
             .show(ui.ctx(), |ui| {
@@ -511,7 +518,7 @@ impl Game {
             });
     }
 
-    fn populate_launch_banner(&self, ui: &egui::Ui) {
+    fn populate_launch_banner(&self, ui: &egui::Ui, y: f32) {
         let Some(rating) = self.launch.as_ref().and_then(|s| s.banner()) else {
             return;
         };
@@ -522,8 +529,7 @@ impl Game {
             launch::Rating::Late => egui::Color32::from_rgb(220, 200, 160),
         };
         egui::Area::new(egui::Id::new("launch_banner"))
-            // Under the BOOST tag, clear of the craft and the GO numeral.
-            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 112.0))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, y))
             .order(egui::Order::Foreground)
             .interactable(false)
             .show(ui.ctx(), |ui| {
@@ -536,7 +542,7 @@ impl Game {
             });
     }
 
-    fn populate_lap_callout(&self, ui: &egui::Ui) {
+    fn populate_lap_callout(&self, ui: &egui::Ui, y: f32) {
         let Some(banner) = self.lap_callout.as_ref() else {
             return;
         };
@@ -571,7 +577,7 @@ impl Game {
             ),
         };
         egui::Area::new(egui::Id::new("lap_callout"))
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, -72.0))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, y))
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| {
                 ui.vertical_centered(|ui| {
@@ -1032,5 +1038,40 @@ fn push_ring(
             mesh.add_triangle(c0 + s, c0 + s + 1, c1 + s + 1);
             mesh.add_triangle(c0 + s, c1 + s + 1, c1 + s);
         }
+    }
+}
+
+/// Pack active centre callouts downward: launch, boost, then lap/sector.
+fn center_callout_y(launch: bool, boost: f32, lap: bool) -> [f32; 3] {
+    let heights = [
+        launch.then_some(42.0),
+        (boost > 0.01).then_some(36.0 + 10.0 * boost),
+        lap.then_some(0.0), // Always last, so its height does not affect the layout.
+    ];
+    let mut y = 36.0;
+    heights.map(|height| {
+        let top = y;
+        if let Some(height) = height {
+            y += height + 12.0;
+        }
+        top
+    })
+}
+
+#[cfg(test)]
+mod center_callout_tests {
+    #[test]
+    fn packs_active_subsets_in_order() {
+        use super::center_callout_y as layout;
+        assert_eq!(layout(true, 0.0, false)[0], 36.0);
+        assert_eq!(layout(false, 1.0, false)[1], 36.0);
+        assert_eq!(layout(false, 0.0, true)[2], 36.0);
+        assert_eq!(layout(true, 1.0, true), [36.0, 90.0, 148.0]);
+        let boost_lap = layout(false, 1.0, true);
+        assert_eq!((boost_lap[1], boost_lap[2]), (36.0, 94.0));
+        let launch_lap = layout(true, 0.0, true);
+        assert_eq!((launch_lap[0], launch_lap[2]), (36.0, 90.0));
+        let launch_boost = layout(true, 0.5, false);
+        assert_eq!((launch_boost[0], launch_boost[1]), (36.0, 90.0));
     }
 }
