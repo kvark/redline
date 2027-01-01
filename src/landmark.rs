@@ -4,80 +4,292 @@ use std::path::Path;
 
 use crate::look::Landmark;
 
-fn box_mesh(name: &str, half: [f32; 3], color: [f32; 4]) -> crate::glb::MeshData {
-    let [hx, hy, hz] = half;
-    let corners = [
-        [-hx, -hy, -hz],
-        [hx, -hy, -hz],
-        [hx, hy, -hz],
-        [-hx, hy, -hz],
-        [-hx, -hy, hz],
-        [hx, -hy, hz],
-        [hx, hy, hz],
-        [-hx, hy, hz],
-    ];
-    let faces = [
-        [0, 1, 2, 3],
-        [5, 4, 7, 6],
-        [4, 0, 3, 7],
-        [1, 5, 6, 2],
-        [3, 2, 6, 7],
-        [4, 5, 1, 0],
-    ];
+/// Small deterministic generator owned by landmark geometry. It never touches
+/// the simulation RNG stream.
+struct FacetRng(u32);
+
+impl FacetRng {
+    fn new(seed: u32) -> Self {
+        Self(seed | 1)
+    }
+
+    fn unit(&mut self) -> f32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (self.0 >> 8) as f32 / 16_777_216.0
+    }
+
+    /// Uniform in -1..1.
+    fn signed(&mut self) -> f32 {
+        self.unit() * 2.0 - 1.0
+    }
+}
+
+/// Parameters for one jittered, extruded polygon.
+struct Slab {
+    name: String,
+    /// Outline radii along local X (across) and Z (along the track).
+    radius: [f32; 2],
+    sides: usize,
+    /// Extrusion from y0 to y1, before tilt.
+    y0: f32,
+    y1: f32,
+    /// Fraction of the radius each outline vertex may move.
+    jitter: f32,
+    seed: u32,
+    offset: [f32; 3],
+    /// Tilt about local X and Z, in radians.
+    tilt: [f32; 2],
+    /// Top outline scale relative to the bottom, so walls can lean or overhang.
+    top_scale: f32,
+    color: [f32; 4],
+}
+
+/// Shared procedural helper: a deterministic jittered polygon, extruded and
+/// closed, with one flat normal per face.
+fn extruded_polygon(slab: &Slab) -> crate::glb::MeshData {
+    let mut rng = FacetRng::new(slab.seed);
+    let n = slab.sides.max(3);
+    let mut outline = Vec::with_capacity(n);
+    for k in 0..n {
+        let a = k as f32 * std::f32::consts::TAU / n as f32;
+        let (s, c) = a.sin_cos();
+        let radial = 1.0 + slab.jitter * rng.signed();
+        let along = slab.jitter * 0.35 * rng.signed();
+        outline.push([
+            c * slab.radius[0] * radial - s * slab.radius[0] * along,
+            s * slab.radius[1] * radial + c * slab.radius[1] * along,
+        ]);
+    }
+
+    let (sx, cx) = slab.tilt[0].sin_cos();
+    let (sz, cz) = slab.tilt[1].sin_cos();
+    let place = |x: f32, y: f32, z: f32| -> [f32; 3] {
+        // Tilt about X, then Z, then translate.
+        let y1 = y * cx - z * sx;
+        let z1 = y * sx + z * cx;
+        let x2 = x * cz - y1 * sz;
+        let y2 = x * sz + y1 * cz;
+        [
+            x2 + slab.offset[0],
+            y2 + slab.offset[1],
+            z1 + slab.offset[2],
+        ]
+    };
+
+    let bottom: Vec<[f32; 3]> = outline.iter().map(|p| place(p[0], slab.y0, p[1])).collect();
+    let top: Vec<[f32; 3]> = outline
+        .iter()
+        .map(|p| place(p[0] * slab.top_scale, slab.y1, p[1] * slab.top_scale))
+        .collect();
+
     let mut positions = Vec::new();
     let mut normals = Vec::new();
     let mut indices = Vec::new();
-    for face in faces {
-        let a = glam::Vec3::from(corners[face[0]]);
-        let b = glam::Vec3::from(corners[face[1]]);
-        let c = glam::Vec3::from(corners[face[2]]);
-        let n = (b - a).cross(c - a).normalize_or_zero();
+    let mut face = |pts: &[[f32; 3]]| {
+        let a = glam::Vec3::from(pts[0]);
+        let b = glam::Vec3::from(pts[1]);
+        let c = glam::Vec3::from(pts[2]);
+        let normal = (b - a).cross(c - a).normalize_or_zero();
         let base = positions.len() as u32;
-        for idx in face {
-            positions.push(corners[idx]);
-            normals.push(n.into());
+        for p in pts {
+            positions.push(*p);
+            normals.push(normal.into());
         }
-        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+        for k in 1..pts.len() as u32 - 1 {
+            indices.extend([base, base + k, base + k + 1]);
+        }
+    };
+
+    // Sides. Winding follows the outline so faces point outward.
+    for k in 0..n {
+        let j = (k + 1) % n;
+        face(&[bottom[k], bottom[j], top[j], top[k]]);
     }
+    // Caps.
+    let mut top_cap = top.clone();
+    top_cap.reverse();
+    face(&top_cap);
+    face(&bottom);
+
     let nverts = positions.len();
     crate::glb::MeshData {
-        name: name.to_string(),
+        name: slab.name.clone(),
         positions,
         normals,
         tex_coords: vec![[0.0, 0.0]; nverts],
         indices,
-        base_color: color,
+        base_color: slab.color,
         metallic: 0.0,
-        roughness: 0.9,
+        roughness: 0.92,
         emissive: [0.0; 3],
     }
 }
 
-/// Stepped canyon wall: stacked offset slabs, long along the track.
+/// Stepped canyon wall after the layered upper walls of Valles Marineris.
+/// Each ledge is a run of short, irregular chunks so the long face breaks up,
+/// with varied depth, slight overhangs, and talus at the base.
 fn canyon_wall() -> Vec<crate::glb::MeshData> {
-    // half extents are [across, up, along]. Offsets step the silhouette.
+    // radius [across, along], y0, y1, across offset, top scale, colour.
     let layers = [
-        ([4.6, 3.0, 34.0], [0.0, 3.0, 0.0], [0.55, 0.16, 0.38, 1.0]),
-        ([3.8, 2.7, 29.0], [1.4, 8.6, 0.8], [0.86, 0.34, 0.58, 1.0]),
-        (
-            [3.1, 2.5, 24.0],
-            [-1.2, 13.7, -0.7],
-            [0.62, 0.18, 0.46, 1.0],
-        ),
-        ([2.4, 2.3, 18.0], [1.6, 18.4, 0.5], [0.95, 0.48, 0.68, 1.0]),
-        ([1.7, 2.1, 12.0], [0.2, 22.7, 0.2], [0.70, 0.24, 0.52, 1.0]),
+        ([5.0, 12.0], 0.0, 5.4, 0.0, 0.94, [0.55, 0.16, 0.38, 1.0]),
+        ([4.3, 10.5], 4.8, 10.6, 1.2, 1.08, [0.86, 0.34, 0.58, 1.0]),
+        ([3.6, 9.0], 10.0, 15.4, -1.1, 0.92, [0.62, 0.18, 0.46, 1.0]),
+        ([2.9, 7.4], 14.8, 20.2, 1.4, 1.10, [0.95, 0.48, 0.68, 1.0]),
+        ([2.1, 5.6], 19.6, 25.0, 0.2, 0.86, [0.70, 0.24, 0.52, 1.0]),
     ];
-    layers
+    let mut meshes = Vec::new();
+    for (i, &(radius, y0, y1, across, top_scale, color)) in layers.iter().enumerate() {
+        let chunks = 3 - (i / 3);
+        let span = radius[1] * 1.55;
+        for c in 0..chunks {
+            let along = (c as f32 - (chunks as f32 - 1.0) * 0.5) * span;
+            let depth = 1.0 + 0.18 * ((i + c) % 3) as f32 - 0.12 * (c % 2) as f32;
+            meshes.push(extruded_polygon(&Slab {
+                name: format!("canyon-stratum-{i}-{c}"),
+                radius: [radius[0] * depth, radius[1] * (0.92 + 0.08 * c as f32)],
+                sides: 9,
+                y0,
+                y1: y1 + 0.35 * ((c + i) % 2) as f32,
+                jitter: 0.26,
+                seed: 0x5641_4C00 + i as u32 * 17 + c as u32 * 5,
+                offset: [across + 0.7 * (c as f32 - 1.0), 0.0, along],
+                tilt: [0.0, 0.04 * (c as f32 - 1.0)],
+                top_scale,
+                color,
+            }));
+        }
+    }
+    // Talus shed from the wall, piled along the base.
+    for (i, (along, across, size)) in [
+        (-24.0, 5.6, 2.6),
+        (-14.0, -6.0, 2.0),
+        (-4.0, 6.4, 3.0),
+        (7.0, -5.6, 2.2),
+        (17.0, 5.8, 2.7),
+        (26.0, -5.0, 1.8),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        meshes.push(extruded_polygon(&Slab {
+            name: format!("canyon-talus-{i}"),
+            radius: [size, size * 1.5],
+            sides: 7,
+            y0: 0.0,
+            y1: size * 0.75,
+            jitter: 0.32,
+            seed: 0x5441_4C00 + i as u32 * 31,
+            offset: [across, 0.0, along],
+            tilt: [0.16 * if i % 2 == 0 { 1.0 } else { -1.0 }, 0.1],
+            top_scale: 0.42,
+            color: [0.48, 0.20, 0.32, 1.0],
+        }));
+    }
+    meshes
+}
+
+/// Chipped frost plates after seasonal frost in Hellas: irregular outlines,
+/// faceted edges, and a slight tilt.
+fn frost_shelf() -> Vec<crate::glb::MeshData> {
+    let plates = [
+        ([7.2, 4.2], [0.0, 0.0, 0.0], 1.5, [0.04, -0.03]),
+        ([4.4, 2.8], [3.6, 0.35, 2.2], 1.1, [-0.08, 0.06]),
+        ([3.6, 2.4], [-3.8, 0.2, -1.8], 0.9, [0.07, 0.05]),
+        ([2.6, 1.8], [1.4, 0.55, -2.6], 0.7, [-0.05, -0.09]),
+    ];
+    plates
         .iter()
         .enumerate()
-        .map(|(i, &(half, offset, color))| {
-            let mut mesh = box_mesh(&format!("canyon-stratum-{i}"), half, color);
-            for p in &mut mesh.positions {
-                p[0] += offset[0];
-                p[1] += offset[1];
-                p[2] += offset[2];
-            }
-            mesh
+        .map(|(i, &(radius, offset, height, tilt))| {
+            extruded_polygon(&Slab {
+                name: format!("frost-plate-{i}"),
+                radius,
+                sides: 9,
+                y0: 0.0,
+                y1: height,
+                jitter: 0.22,
+                seed: 0x4845_4C00 + i as u32 * 23,
+                offset,
+                tilt,
+                top_scale: 0.92,
+                color: if i % 2 == 0 {
+                    [0.90, 0.94, 0.96, 1.0]
+                } else {
+                    [0.78, 0.86, 0.92, 1.0]
+                },
+            })
+        })
+        .collect()
+}
+
+/// Jagged, slumped scarp blocks with a terraced rim, after the Olympus Mons
+/// caldera rim.
+fn caldera_rim() -> Vec<crate::glb::MeshData> {
+    let blocks = [
+        (
+            [4.6, 3.4],
+            0.0,
+            9.0,
+            [0.0, 0.0, 0.0],
+            [0.10, 0.04],
+            0.86,
+            [0.78, 0.70, 0.62, 1.0],
+        ),
+        (
+            [3.6, 2.8],
+            7.6,
+            16.5,
+            [-0.8, 0.0, 0.4],
+            [-0.06, 0.08],
+            0.80,
+            [0.70, 0.62, 0.56, 1.0],
+        ),
+        (
+            [2.6, 2.2],
+            15.2,
+            24.0,
+            [0.6, 0.0, -0.3],
+            [0.05, -0.07],
+            0.72,
+            [0.84, 0.76, 0.66, 1.0],
+        ),
+        // Slumped block leaning off the scarp.
+        (
+            [2.8, 2.4],
+            0.0,
+            7.5,
+            [4.2, 0.0, 2.6],
+            [0.28, 0.16],
+            0.62,
+            [0.64, 0.56, 0.50, 1.0],
+        ),
+        (
+            [2.2, 1.8],
+            0.0,
+            5.4,
+            [-3.8, 0.0, -2.2],
+            [-0.22, 0.12],
+            0.58,
+            [0.60, 0.52, 0.48, 1.0],
+        ),
+    ];
+    blocks
+        .iter()
+        .enumerate()
+        .map(|(i, &(radius, y0, y1, offset, tilt, top_scale, color))| {
+            extruded_polygon(&Slab {
+                name: format!("caldera-block-{i}"),
+                radius,
+                sides: 8,
+                y0,
+                y1,
+                jitter: 0.24,
+                seed: 0x4F4C_5900 + i as u32 * 29,
+                offset,
+                tilt,
+                top_scale,
+                color,
+            })
         })
         .collect()
 }
@@ -85,20 +297,8 @@ fn canyon_wall() -> Vec<crate::glb::MeshData> {
 /// Writes a landmark model, or None when this circuit has no ground landmark.
 pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
     let meshes = match landmark {
-        Landmark::FrostShelf => {
-            vec![box_mesh(
-                "frost-shelf",
-                [7.0, 1.6, 4.0],
-                [0.90, 0.94, 0.96, 1.0],
-            )]
-        }
-        Landmark::CalderaRim => {
-            vec![box_mesh(
-                "caldera-rim",
-                [4.5, 14.0, 3.2],
-                [0.78, 0.70, 0.62, 1.0],
-            )]
-        }
+        Landmark::FrostShelf => frost_shelf(),
+        Landmark::CalderaRim => caldera_rim(),
         Landmark::CanyonWall => canyon_wall(),
         Landmark::None | Landmark::MarsInSky => return None,
     };
@@ -106,7 +306,6 @@ pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
     crate::glb::write_glb(&path, &meshes).ok()?;
     Some(path)
 }
-
 pub fn spawn(
     engine: &mut blade_engine::Engine,
     assets: &Path,
