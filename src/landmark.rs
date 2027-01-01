@@ -44,21 +44,48 @@ struct Slab {
     color: [f32; 4],
 }
 
+/// Whether a counterclockwise outline is star-shaped around its vertex centroid.
+fn star_shaped(outline: &[[f32; 2]]) -> bool {
+    let n = outline.len();
+    let cx = outline.iter().map(|p| p[0]).sum::<f32>() / n as f32;
+    let cz = outline.iter().map(|p| p[1]).sum::<f32>() / n as f32;
+    (0..n).all(|k| {
+        let a = outline[k];
+        let b = outline[(k + 1) % n];
+        (a[0] - cx) * (b[1] - cz) - (a[1] - cz) * (b[0] - cx) > 0.0
+    })
+}
+
 /// Shared procedural helper: a deterministic jittered polygon, extruded and
 /// closed, with one flat normal per face.
 fn extruded_polygon(slab: &Slab) -> crate::glb::MeshData {
     let mut rng = FacetRng::new(slab.seed);
     let n = slab.sides.max(3);
-    let mut outline = Vec::with_capacity(n);
-    for k in 0..n {
-        let a = k as f32 * std::f32::consts::TAU / n as f32;
-        let (s, c) = a.sin_cos();
-        let radial = 1.0 + slab.jitter * rng.signed();
-        let along = slab.jitter * 0.35 * rng.signed();
-        outline.push([
-            c * slab.radius[0] * radial - s * slab.radius[0] * along,
-            s * slab.radius[1] * radial + c * slab.radius[1] * along,
-        ]);
+    // Radial jitter keeps every vertex on its own ray, in angular order.
+    let jitter = slab.jitter.clamp(0.0, 0.35);
+    let mut factors = Vec::with_capacity(n);
+    let rays: Vec<[f32; 2]> = (0..n)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / n as f32;
+            let (s, c) = a.sin_cos();
+            factors.push(jitter * rng.signed());
+            [c * slab.radius[0], s * slab.radius[1]]
+        })
+        .collect();
+    let mut outline: Vec<[f32; 2]>;
+    loop {
+        outline = rays
+            .iter()
+            .zip(&factors)
+            .map(|(ray, f)| [ray[0] * (1.0 + f), ray[1] * (1.0 + f)])
+            .collect();
+        if star_shaped(&outline) || factors.iter().all(|f| f.abs() < 1e-6) {
+            break;
+        }
+        // Reduce the jitter until the centroid sees the whole outline.
+        for f in &mut factors {
+            *f *= 0.5;
+        }
     }
 
     let (sx, cx) = slab.tilt[0].sin_cos();
@@ -105,11 +132,33 @@ fn extruded_polygon(slab: &Slab) -> crate::glb::MeshData {
         let j = (k + 1) % n;
         face(&[bottom[k], bottom[j], top[j], top[k]]);
     }
-    // Caps.
-    let mut top_cap = top.clone();
+    // Caps: fan from one centre vertex, since jittered outlines can be concave.
+    let mut top_cap = top;
     top_cap.reverse();
-    face(&top_cap);
-    face(&bottom);
+    for ring in [&top_cap, &bottom] {
+        let mut centre = glam::Vec3::ZERO;
+        for p in ring {
+            centre += glam::Vec3::from(*p);
+        }
+        centre /= n as f32;
+        let mut local_normal = glam::Vec3::ZERO;
+        for k in 0..n {
+            let a = glam::Vec3::from(ring[k]) - centre;
+            let b = glam::Vec3::from(ring[(k + 1) % n]) - centre;
+            local_normal += a.cross(b);
+        }
+        local_normal = local_normal.normalize_or_zero();
+        let base = positions.len() as u32;
+        positions.push(centre.into());
+        normals.push(local_normal.into());
+        for p in ring {
+            positions.push(*p);
+            normals.push(local_normal.into());
+        }
+        for k in 0..n as u32 {
+            indices.extend([base, base + 1 + k, base + 1 + (k + 1) % n as u32]);
+        }
+    }
 
     let nverts = positions.len();
     crate::glb::MeshData {
@@ -225,52 +274,53 @@ fn frost_shelf() -> Vec<crate::glb::MeshData> {
 /// Jagged, slumped scarp blocks with a terraced rim, after the Olympus Mons
 /// caldera rim.
 fn caldera_rim() -> Vec<crate::glb::MeshData> {
+    // Local +X points away from the track on both sides of the circuit.
     let blocks = [
         (
-            [4.6, 3.4],
-            0.0,
-            9.0,
-            [0.0, 0.0, 0.0],
-            [0.10, 0.04],
-            0.86,
-            [0.78, 0.70, 0.62, 1.0],
+            [6.0, 5.5],
+            -4.0,
+            10.0,
+            [4.3, 0.0, 0.0],
+            [0.0, -0.01],
+            0.94,
+            [0.78, 0.7, 0.62, 1.0],
         ),
         (
-            [3.6, 2.8],
-            7.6,
-            16.5,
-            [-0.8, 0.0, 0.4],
-            [-0.06, 0.08],
-            0.80,
-            [0.70, 0.62, 0.56, 1.0],
+            [5.4, 4.8],
+            8.5,
+            21.0,
+            [4.8, 0.0, 0.5],
+            [0.0, 0.0],
+            0.9,
+            [0.7, 0.62, 0.56, 1.0],
         ),
         (
-            [2.6, 2.2],
-            15.2,
-            24.0,
-            [0.6, 0.0, -0.3],
-            [0.05, -0.07],
-            0.72,
+            [4.8, 4.2],
+            19.5,
+            32.0,
+            [5.2, 0.0, -0.3],
+            [0.0, 0.0],
+            0.84,
             [0.84, 0.76, 0.66, 1.0],
         ),
-        // Slumped block leaning off the scarp.
+        // Slumped blocks leaning off the scarp along the track.
         (
-            [2.8, 2.4],
-            0.0,
-            7.5,
-            [4.2, 0.0, 2.6],
-            [0.28, 0.16],
+            [4.0, 3.2],
+            -4.0,
+            8.0,
+            [2.0, 0.0, 6.5],
+            [0.12, 0.0],
             0.62,
-            [0.64, 0.56, 0.50, 1.0],
+            [0.64, 0.56, 0.5, 1.0],
         ),
         (
-            [2.2, 1.8],
-            0.0,
-            5.4,
-            [-3.8, 0.0, -2.2],
-            [-0.22, 0.12],
+            [3.8, 3.0],
+            -4.0,
+            6.0,
+            [1.8, 0.0, -6.5],
+            [-0.12, 0.0],
             0.58,
-            [0.60, 0.52, 0.48, 1.0],
+            [0.6, 0.52, 0.48, 1.0],
         ),
     ];
     blocks
@@ -294,6 +344,11 @@ fn caldera_rim() -> Vec<crate::glb::MeshData> {
         .collect()
 }
 
+/// Distance from the track edge to the centre of an Olympus scarp.
+const CALDERA_GAP: f32 = 5.0;
+// The first scarps sit on the opening climb; the rest are spread around the lap.
+const CALDERA_SLOTS: [f32; 5] = [0.178, 0.230, 0.30, 0.52, 0.77];
+
 /// Writes a landmark model, or None when this circuit has no ground landmark.
 pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
     let meshes = match landmark {
@@ -306,6 +361,33 @@ pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
     crate::glb::write_glb(&path, &meshes).ok()?;
     Some(path)
 }
+/// Direction and tangent of an Olympus scarp, anchored beside the curved track.
+fn caldera_placement(
+    planet: &crate::planet::GeneratedPlanet,
+    cfg: crate::config::Planet,
+    dirs: &[glam::Vec3],
+    k: usize,
+) -> (glam::Vec3, glam::Vec3, glam::Vec3) {
+    let i = (planet.track.len() as f32 * CALDERA_SLOTS[k]) as usize % planet.track.len();
+    let sample = &planet.track[i];
+    let side = sample.normal.cross(sample.tangent).normalize_or_zero();
+    let sign = if k < 2 || k.is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    };
+    let gap = planet.track_width * 0.5 + CALDERA_GAP;
+    let dir = (sample.position + side * gap * sign + sample.normal * 2.0).normalize_or_zero();
+    let position = dir * (crate::planet::surface_height(dir, cfg, dirs) + 3.0);
+    // Turn the scarp on the opposite side so its body always extends outward.
+    let tangent = if sign < 0.0 {
+        -sample.tangent
+    } else {
+        sample.tangent
+    };
+    (dir, position, tangent)
+}
+
 pub fn spawn(
     engine: &mut blade_engine::Engine,
     assets: &Path,
@@ -341,52 +423,39 @@ pub fn spawn(
     ];
     let mut handles = Vec::new();
     for k in 0..count {
-        let i = if landmark == Landmark::CanyonWall {
-            (planet.track.len() as f32 * canyon_slots.get(k).map(|slot| slot.0).unwrap_or(0.0))
-                as usize
+        let (dir, position, tangent) = if landmark == Landmark::CalderaRim {
+            caldera_placement(planet, planet_cfg, &dirs, k)
         } else {
-            planet.track.len() * (k + 1) / 48
-        };
-        let sample = &planet.track[i % planet.track.len()];
-        let side = sample.normal.cross(sample.tangent).normalize_or_zero();
-        let gap = planet.track_width * 0.5
-            + if landmark == Landmark::CalderaRim {
-                6.0
-            } else if landmark == Landmark::CanyonWall {
-                8.0
+            let i = if landmark == Landmark::CanyonWall {
+                (planet.track.len() as f32 * canyon_slots.get(k).map(|slot| slot.0).unwrap_or(0.0))
+                    as usize
             } else {
-                1.2
+                planet.track.len() * (k + 1) / 48
             };
-        let sign = if landmark == Landmark::CanyonWall {
-            canyon_slots.get(k).map(|slot| slot.1).unwrap_or(1.0)
-        } else if k % 2 == 0 {
-            1.0
-        } else {
-            -1.0
-        };
-        let ahead = if landmark == Landmark::CanyonWall {
-            glam::Vec3::ZERO
-        } else {
-            sample.tangent
-                * (if landmark == Landmark::CalderaRim {
-                    48.0
+            let sample = &planet.track[i % planet.track.len()];
+            let side = sample.normal.cross(sample.tangent).normalize_or_zero();
+            let gap = planet.track_width * 0.5
+                + if landmark == Landmark::CanyonWall {
+                    8.0
                 } else {
-                    70.0
-                } + k as f32 * 18.0)
+                    1.2
+                };
+            let sign = if landmark == Landmark::CanyonWall {
+                canyon_slots.get(k).map(|slot| slot.1).unwrap_or(1.0)
+            } else if k % 2 == 0 {
+                1.0
+            } else {
+                -1.0
+            };
+            let ahead = if landmark == Landmark::CanyonWall {
+                glam::Vec3::ZERO
+            } else {
+                sample.tangent * (70.0 + k as f32 * 18.0)
+            };
+            let dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
+            let height = crate::planet::surface_height(dir, planet_cfg, &dirs);
+            (dir, dir * (height + 0.2), sample.tangent)
         };
-        let mut dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
-        if landmark == Landmark::CalderaRim {
-            dir = (sample.position + ahead + side * gap * sign + sample.normal * 2.0)
-                .normalize_or_zero();
-        }
-        let height = crate::planet::surface_height(dir, planet_cfg, &dirs);
-        let position = dir
-            * (height
-                + if landmark == Landmark::CalderaRim {
-                    3.0
-                } else {
-                    0.2
-                });
         let object = blade_engine::config::Object {
             name: format!("landmark-{k}"),
             visuals: vec![blade_engine::config::Visual {
@@ -400,10 +469,77 @@ pub fn spawn(
             &object,
             blade_engine::Transform {
                 position: position.into(),
-                orientation: crate::planet::surface_quat(dir, sample.tangent).into(),
+                orientation: crate::planet::surface_quat(dir, tangent).into(),
             },
             blade_engine::DynamicInput::Empty,
         ));
     }
     handles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn landmark_caps_face_outward_from_their_centres() {
+        for mesh in canyon_wall()
+            .into_iter()
+            .chain(frost_shelf())
+            .chain(caldera_rim())
+        {
+            // 4 side vertices per outline edge, plus two caps with a centre each.
+            let n = (mesh.positions.len() - 2) / 6;
+            assert_eq!(mesh.indices.len() / 3, 4 * n, "{}", mesh.name);
+            let caps = &mesh.positions[4 * n..];
+            let top = glam::Vec3::from(caps[0]);
+            let bottom = glam::Vec3::from(caps[n + 1]);
+            let up = top - bottom;
+            let cap_indices = &mesh.indices[6 * n..];
+            for i in 0..cap_indices.len() / 3 {
+                let tri = &cap_indices[i * 3..i * 3 + 3];
+                let a = glam::Vec3::from(mesh.positions[tri[0] as usize]);
+                let b = glam::Vec3::from(mesh.positions[tri[1] as usize]);
+                let c = glam::Vec3::from(mesh.positions[tri[2] as usize]);
+                let normal = (b - a).cross(c - a);
+                let direction = if i < n { up } else { -up };
+                assert!(
+                    normal.dot(direction) > 0.0,
+                    "{} cap triangle {i}",
+                    mesh.name
+                );
+                let stored = glam::Vec3::from(mesh.normals[tri[0] as usize]);
+                assert!(normal.dot(stored) > 0.0, "{} cap normal {i}", mesh.name);
+            }
+        }
+    }
+
+    #[test]
+    fn olympus_scarps_stay_beyond_the_track_edge() {
+        let map = crate::menu::MapId::OlympusClimb;
+        let cfg = map.planet();
+        let out = std::env::temp_dir().join(format!("redline-olympus-test-{}", std::process::id()));
+        let planet = crate::planet::generate(cfg, &out, crate::look::look(map));
+        let dirs: Vec<glam::Vec3> = planet.track.iter().map(|s| s.normal).collect();
+        for k in 0..CALDERA_SLOTS.len() {
+            let (dir, position, tangent) = caldera_placement(&planet, cfg, &dirs, k);
+            let rotation = crate::planet::surface_quat(dir, tangent);
+            for mesh in caldera_rim() {
+                for p in &mesh.positions {
+                    let world = position + rotation * glam::Vec3::from(*p);
+                    let nearest = dirs
+                        .iter()
+                        .map(|d| d.dot(world.normalize_or_zero()).clamp(-1.0, 1.0).acos())
+                        .fold(f32::INFINITY, f32::min)
+                        * planet.radius;
+                    assert!(
+                        nearest > planet.track_width * 0.5 + 1.0,
+                        "scarp {k}, {} at {p:?}: {nearest} m from track centre",
+                        mesh.name
+                    );
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&out);
+    }
 }
