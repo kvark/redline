@@ -1045,7 +1045,7 @@ fn push_ring(
 fn center_callout_y(launch: bool, boost: f32, lap: bool) -> [f32; 3] {
     let heights = [
         launch.then_some(42.0),
-        (boost > 0.01).then_some(36.0 + 10.0 * boost),
+        (boost > 0.01).then_some(46.0), // Reserve full height so lower rows stay steady.
         lap.then_some(0.0), // Always last, so its height does not affect the layout.
     ];
     let mut y = 36.0;
@@ -1073,5 +1073,11 @@ mod center_callout_tests {
         assert_eq!((launch_lap[0], launch_lap[2]), (36.0, 90.0));
         let launch_boost = layout(true, 0.5, false);
         assert_eq!((launch_boost[0], launch_boost[1]), (36.0, 90.0));
+        for boost in [0.02, 0.25, 0.5, 0.75, 1.0] {
+            let boost_lap = layout(false, boost, true);
+            assert_eq!((boost_lap[1], boost_lap[2]), (36.0, 94.0));
+            assert_eq!(layout(true, boost, true), [36.0, 90.0, 148.0]);
+        }
+        assert_eq!(layout(false, 0.01, true)[2], 36.0);
     }
 }
