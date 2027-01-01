@@ -67,6 +67,10 @@ impl LapCallout {
         self.elapsed >= self.hold()
     }
 
+    pub fn age(&self) -> f32 {
+        self.elapsed
+    }
+
     pub fn kind(&self) -> CalloutKind {
         self.kind
     }
