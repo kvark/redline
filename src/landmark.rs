@@ -132,20 +132,32 @@ fn extruded_polygon(slab: &Slab) -> crate::glb::MeshData {
         let j = (k + 1) % n;
         face(&[bottom[k], bottom[j], top[j], top[k]]);
     }
-    // Caps: fan from a centre vertex, since jittered outlines can be concave.
-    let centre = |ring: &[[f32; 3]]| -> [f32; 3] {
-        (ring
-            .iter()
-            .fold(glam::Vec3::ZERO, |sum, p| sum + glam::Vec3::from(*p))
-            / ring.len() as f32)
-            .into()
-    };
-    let top_centre = centre(&top);
-    let bottom_centre = centre(&bottom);
-    for k in 0..n {
-        let j = (k + 1) % n;
-        face(&[top_centre, top[j], top[k]]);
-        face(&[bottom_centre, bottom[k], bottom[j]]);
+    // Caps: fan from one centre vertex, since jittered outlines can be concave.
+    let mut top_cap = top;
+    top_cap.reverse();
+    for ring in [&top_cap, &bottom] {
+        let mut centre = glam::Vec3::ZERO;
+        for p in ring {
+            centre += glam::Vec3::from(*p);
+        }
+        centre /= n as f32;
+        let mut local_normal = glam::Vec3::ZERO;
+        for k in 0..n {
+            let a = glam::Vec3::from(ring[k]) - centre;
+            let b = glam::Vec3::from(ring[(k + 1) % n]) - centre;
+            local_normal += a.cross(b);
+        }
+        local_normal = local_normal.normalize_or_zero();
+        let base = positions.len() as u32;
+        positions.push(centre.into());
+        normals.push(local_normal.into());
+        for p in ring {
+            positions.push(*p);
+            normals.push(local_normal.into());
+        }
+        for k in 0..n as u32 {
+            indices.extend([base, base + 1 + k, base + 1 + (k + 1) % n as u32]);
+        }
     }
 
     let nverts = positions.len();
@@ -331,6 +343,9 @@ fn caldera_rim() -> Vec<crate::glb::MeshData> {
         .collect()
 }
 
+/// Distance from the track edge to the centre of an Olympus scarp.
+const CALDERA_GAP: f32 = 4.5;
+
 /// Writes a landmark model, or None when this circuit has no ground landmark.
 pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
     let meshes = match landmark {
@@ -388,7 +403,7 @@ pub fn spawn(
         let side = sample.normal.cross(sample.tangent).normalize_or_zero();
         let gap = planet.track_width * 0.5
             + if landmark == Landmark::CalderaRim {
-                4.5
+                CALDERA_GAP
             } else if landmark == Landmark::CanyonWall {
                 8.0
             } else {
@@ -403,18 +418,10 @@ pub fn spawn(
         };
         let ahead = if landmark == Landmark::CanyonWall {
             glam::Vec3::ZERO
+        } else if landmark == Landmark::CalderaRim {
+            sample.tangent * (12.0 + k as f32 * 6.0)
         } else {
-            sample.tangent
-                * (if landmark == Landmark::CalderaRim {
-                    12.0
-                } else {
-                    70.0
-                } + k as f32
-                    * if landmark == Landmark::CalderaRim {
-                        6.0
-                    } else {
-                        18.0
-                    })
+            sample.tangent * (70.0 + k as f32 * 18.0)
         };
         let mut dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
         if landmark == Landmark::CalderaRim {
@@ -448,4 +455,49 @@ pub fn spawn(
         ));
     }
     handles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn landmark_caps_face_outward_from_their_centres() {
+        for mesh in canyon_wall()
+            .into_iter()
+            .chain(frost_shelf())
+            .chain(caldera_rim())
+        {
+            // 4 side vertices per outline edge, plus two caps with a centre each.
+            let n = (mesh.positions.len() - 2) / 6;
+            assert_eq!(mesh.indices.len() / 3, 4 * n, "{}", mesh.name);
+            let caps = &mesh.positions[4 * n..];
+            let top = glam::Vec3::from(caps[0]);
+            let bottom = glam::Vec3::from(caps[n + 1]);
+            let up = top - bottom;
+            for (i, tri) in mesh.indices[6 * n..].chunks_exact(3).enumerate() {
+                let a = glam::Vec3::from(mesh.positions[tri[0] as usize]);
+                let b = glam::Vec3::from(mesh.positions[tri[1] as usize]);
+                let c = glam::Vec3::from(mesh.positions[tri[2] as usize]);
+                let normal = (b - a).cross(c - a);
+                let direction = if i < n { up } else { -up };
+                assert!(
+                    normal.dot(direction) > 0.0,
+                    "{} cap triangle {i}",
+                    mesh.name
+                );
+                let stored = glam::Vec3::from(mesh.normals[tri[0] as usize]);
+                assert!(normal.dot(stored) > 0.0, "{} cap normal {i}", mesh.name);
+            }
+        }
+    }
+
+    #[test]
+    fn olympus_scarps_stay_beyond_the_track_edge() {
+        for mesh in caldera_rim() {
+            for p in &mesh.positions {
+                assert!(p[0].abs() < CALDERA_GAP, "{} at {p:?}", mesh.name);
+            }
+        }
+    }
 }
