@@ -346,6 +346,7 @@ fn caldera_rim() -> Vec<crate::glb::MeshData> {
 
 /// Distance from the track edge to the centre of an Olympus scarp.
 const CALDERA_GAP: f32 = 5.0;
+// The first scarps sit on the opening climb; the rest are spread around the lap.
 const CALDERA_SLOTS: [f32; 5] = [0.178, 0.230, 0.30, 0.52, 0.77];
 
 /// Writes a landmark model, or None when this circuit has no ground landmark.
@@ -370,7 +371,11 @@ fn caldera_placement(
     let i = (planet.track.len() as f32 * CALDERA_SLOTS[k]) as usize % planet.track.len();
     let sample = &planet.track[i];
     let side = sample.normal.cross(sample.tangent).normalize_or_zero();
-    let sign = if k < 2 || k % 2 == 0 { 1.0 } else { -1.0 };
+    let sign = if k < 2 || k.is_multiple_of(2) {
+        1.0
+    } else {
+        -1.0
+    };
     let gap = planet.track_width * 0.5 + CALDERA_GAP;
     let dir = (sample.position + side * gap * sign + sample.normal * 2.0).normalize_or_zero();
     let position = dir * (crate::planet::surface_height(dir, cfg, dirs) + 3.0);
@@ -418,50 +423,38 @@ pub fn spawn(
     ];
     let mut handles = Vec::new();
     for k in 0..count {
-        let i = if landmark == Landmark::CanyonWall {
-            (planet.track.len() as f32 * canyon_slots.get(k).map(|slot| slot.0).unwrap_or(0.0))
-                as usize
-        } else if landmark == Landmark::CalderaRim {
-            // Anchor directly on the curved track near the opening climb, then
-            // spread the remaining scarps around the lap.
-            (planet.track.len() as f32 * CALDERA_SLOTS[k]) as usize
+        let (dir, position, tangent) = if landmark == Landmark::CalderaRim {
+            caldera_placement(planet, planet_cfg, &dirs, k)
         } else {
-            planet.track.len() * (k + 1) / 48
-        };
-        let sample = &planet.track[i % planet.track.len()];
-        let side = sample.normal.cross(sample.tangent).normalize_or_zero();
-        let gap = planet.track_width * 0.5
-            + if landmark == Landmark::CalderaRim {
-                CALDERA_GAP
-            } else if landmark == Landmark::CanyonWall {
-                8.0
+            let i = if landmark == Landmark::CanyonWall {
+                (planet.track.len() as f32 * canyon_slots.get(k).map(|slot| slot.0).unwrap_or(0.0))
+                    as usize
             } else {
-                1.2
+                planet.track.len() * (k + 1) / 48
             };
-        let sign = if landmark == Landmark::CanyonWall {
-            canyon_slots.get(k).map(|slot| slot.1).unwrap_or(1.0)
-        } else if landmark == Landmark::CalderaRim {
-            if k < 2 || k % 2 == 0 { 1.0 } else { -1.0 }
-        } else if k % 2 == 0 {
-            1.0
-        } else {
-            -1.0
-        };
-        let ahead = if landmark == Landmark::CanyonWall || landmark == Landmark::CalderaRim {
-            glam::Vec3::ZERO
-        } else {
-            sample.tangent * (70.0 + k as f32 * 18.0)
-        };
-        let mut dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
-        if landmark == Landmark::CalderaRim {
-            dir = (sample.position + side * gap * sign + sample.normal * 2.0).normalize_or_zero();
-        }
-        let (position, tangent) = if landmark == Landmark::CalderaRim {
-            let placement = caldera_placement(planet, planet_cfg, &dirs, k);
-            (placement.1, placement.2)
-        } else {
+            let sample = &planet.track[i % planet.track.len()];
+            let side = sample.normal.cross(sample.tangent).normalize_or_zero();
+            let gap = planet.track_width * 0.5
+                + if landmark == Landmark::CanyonWall {
+                    8.0
+                } else {
+                    1.2
+                };
+            let sign = if landmark == Landmark::CanyonWall {
+                canyon_slots.get(k).map(|slot| slot.1).unwrap_or(1.0)
+            } else if k % 2 == 0 {
+                1.0
+            } else {
+                -1.0
+            };
+            let ahead = if landmark == Landmark::CanyonWall {
+                glam::Vec3::ZERO
+            } else {
+                sample.tangent * (70.0 + k as f32 * 18.0)
+            };
+            let dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
             let height = crate::planet::surface_height(dir, planet_cfg, &dirs);
-            (dir * (height + 0.2), sample.tangent)
+            (dir, dir * (height + 0.2), sample.tangent)
         };
         let object = blade_engine::config::Object {
             name: format!("landmark-{k}"),
