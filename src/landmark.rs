@@ -274,52 +274,53 @@ fn frost_shelf() -> Vec<crate::glb::MeshData> {
 /// Jagged, slumped scarp blocks with a terraced rim, after the Olympus Mons
 /// caldera rim.
 fn caldera_rim() -> Vec<crate::glb::MeshData> {
+    // Local +X points away from the track on both sides of the circuit.
     let blocks = [
         (
-            [2.8, 7.0],
-            -3.0,
-            12.0,
-            [0.0, 0.0, 0.0],
-            [0.04, 0.02],
-            0.90,
-            [0.78, 0.70, 0.62, 1.0],
+            [6.0, 5.5],
+            -4.0,
+            10.0,
+            [4.3, 0.0, 0.0],
+            [0.0, -0.01],
+            0.94,
+            [0.78, 0.7, 0.62, 1.0],
         ),
         (
-            [2.6, 5.8],
-            10.5,
-            26.0,
-            [0.0, 0.0, 0.8],
-            [-0.02, 0.01],
-            0.86,
-            [0.70, 0.62, 0.56, 1.0],
+            [5.4, 4.8],
+            8.5,
+            21.0,
+            [4.8, 0.0, 0.5],
+            [0.0, 0.0],
+            0.9,
+            [0.7, 0.62, 0.56, 1.0],
         ),
         (
-            [2.2, 4.6],
-            24.5,
-            42.0,
-            [0.0, 0.0, -0.4],
-            [0.01, -0.01],
-            0.78,
+            [4.8, 4.2],
+            19.5,
+            32.0,
+            [5.2, 0.0, -0.3],
+            [0.0, 0.0],
+            0.84,
             [0.84, 0.76, 0.66, 1.0],
         ),
         // Slumped blocks leaning off the scarp along the track.
         (
-            [2.7, 3.8],
-            -3.0,
-            9.0,
-            [0.0, 0.0, 8.0],
-            [0.18, 0.02],
+            [4.0, 3.2],
+            -4.0,
+            8.0,
+            [2.0, 0.0, 6.5],
+            [0.12, 0.0],
             0.62,
-            [0.64, 0.56, 0.50, 1.0],
+            [0.64, 0.56, 0.5, 1.0],
         ),
         (
-            [2.5, 3.4],
-            -3.0,
-            7.0,
-            [0.0, 0.0, -8.0],
-            [-0.16, 0.02],
+            [3.8, 3.0],
+            -4.0,
+            6.0,
+            [1.8, 0.0, -6.5],
+            [-0.12, 0.0],
             0.58,
-            [0.60, 0.52, 0.48, 1.0],
+            [0.6, 0.52, 0.48, 1.0],
         ),
     ];
     blocks
@@ -344,7 +345,8 @@ fn caldera_rim() -> Vec<crate::glb::MeshData> {
 }
 
 /// Distance from the track edge to the centre of an Olympus scarp.
-const CALDERA_GAP: f32 = 4.5;
+const CALDERA_GAP: f32 = 5.0;
+const CALDERA_SLOTS: [f32; 5] = [0.178, 0.230, 0.30, 0.52, 0.77];
 
 /// Writes a landmark model, or None when this circuit has no ground landmark.
 pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
@@ -358,6 +360,29 @@ pub fn write(out_dir: &Path, landmark: Landmark) -> Option<std::path::PathBuf> {
     crate::glb::write_glb(&path, &meshes).ok()?;
     Some(path)
 }
+/// Direction and tangent of an Olympus scarp, anchored beside the curved track.
+fn caldera_placement(
+    planet: &crate::planet::GeneratedPlanet,
+    cfg: crate::config::Planet,
+    dirs: &[glam::Vec3],
+    k: usize,
+) -> (glam::Vec3, glam::Vec3, glam::Vec3) {
+    let i = (planet.track.len() as f32 * CALDERA_SLOTS[k]) as usize % planet.track.len();
+    let sample = &planet.track[i];
+    let side = sample.normal.cross(sample.tangent).normalize_or_zero();
+    let sign = if k < 2 || k % 2 == 0 { 1.0 } else { -1.0 };
+    let gap = planet.track_width * 0.5 + CALDERA_GAP;
+    let dir = (sample.position + side * gap * sign + sample.normal * 2.0).normalize_or_zero();
+    let position = dir * (crate::planet::surface_height(dir, cfg, dirs) + 3.0);
+    // Turn the scarp on the opposite side so its body always extends outward.
+    let tangent = if sign < 0.0 {
+        -sample.tangent
+    } else {
+        sample.tangent
+    };
+    (dir, position, tangent)
+}
+
 pub fn spawn(
     engine: &mut blade_engine::Engine,
     assets: &Path,
@@ -396,6 +421,10 @@ pub fn spawn(
         let i = if landmark == Landmark::CanyonWall {
             (planet.track.len() as f32 * canyon_slots.get(k).map(|slot| slot.0).unwrap_or(0.0))
                 as usize
+        } else if landmark == Landmark::CalderaRim {
+            // Anchor directly on the curved track near the opening climb, then
+            // spread the remaining scarps around the lap.
+            (planet.track.len() as f32 * CALDERA_SLOTS[k]) as usize
         } else {
             planet.track.len() * (k + 1) / 48
         };
@@ -411,31 +440,29 @@ pub fn spawn(
             };
         let sign = if landmark == Landmark::CanyonWall {
             canyon_slots.get(k).map(|slot| slot.1).unwrap_or(1.0)
+        } else if landmark == Landmark::CalderaRim {
+            if k < 2 || k % 2 == 0 { 1.0 } else { -1.0 }
         } else if k % 2 == 0 {
             1.0
         } else {
             -1.0
         };
-        let ahead = if landmark == Landmark::CanyonWall {
+        let ahead = if landmark == Landmark::CanyonWall || landmark == Landmark::CalderaRim {
             glam::Vec3::ZERO
-        } else if landmark == Landmark::CalderaRim {
-            sample.tangent * (12.0 + k as f32 * 6.0)
         } else {
             sample.tangent * (70.0 + k as f32 * 18.0)
         };
         let mut dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
         if landmark == Landmark::CalderaRim {
-            dir = (sample.position + ahead + side * gap * sign + sample.normal * 2.0)
-                .normalize_or_zero();
+            dir = (sample.position + side * gap * sign + sample.normal * 2.0).normalize_or_zero();
         }
-        let height = crate::planet::surface_height(dir, planet_cfg, &dirs);
-        let position = dir
-            * (height
-                + if landmark == Landmark::CalderaRim {
-                    3.0
-                } else {
-                    0.2
-                });
+        let (position, tangent) = if landmark == Landmark::CalderaRim {
+            let placement = caldera_placement(planet, planet_cfg, &dirs, k);
+            (placement.1, placement.2)
+        } else {
+            let height = crate::planet::surface_height(dir, planet_cfg, &dirs);
+            (dir * (height + 0.2), sample.tangent)
+        };
         let object = blade_engine::config::Object {
             name: format!("landmark-{k}"),
             visuals: vec![blade_engine::config::Visual {
@@ -449,7 +476,7 @@ pub fn spawn(
             &object,
             blade_engine::Transform {
                 position: position.into(),
-                orientation: crate::planet::surface_quat(dir, sample.tangent).into(),
+                orientation: crate::planet::surface_quat(dir, tangent).into(),
             },
             blade_engine::DynamicInput::Empty,
         ));
@@ -494,10 +521,30 @@ mod tests {
 
     #[test]
     fn olympus_scarps_stay_beyond_the_track_edge() {
-        for mesh in caldera_rim() {
-            for p in &mesh.positions {
-                assert!(p[0].abs() < CALDERA_GAP, "{} at {p:?}", mesh.name);
+        let map = crate::menu::MapId::OlympusClimb;
+        let cfg = map.planet();
+        let out = std::env::temp_dir().join(format!("redline-olympus-test-{}", std::process::id()));
+        let planet = crate::planet::generate(cfg, &out, crate::look::look(map));
+        let dirs: Vec<glam::Vec3> = planet.track.iter().map(|s| s.normal).collect();
+        for k in 0..CALDERA_SLOTS.len() {
+            let (dir, position, tangent) = caldera_placement(&planet, cfg, &dirs, k);
+            let rotation = crate::planet::surface_quat(dir, tangent);
+            for mesh in caldera_rim() {
+                for p in &mesh.positions {
+                    let world = position + rotation * glam::Vec3::from(*p);
+                    let nearest = dirs
+                        .iter()
+                        .map(|d| d.dot(world.normalize_or_zero()).clamp(-1.0, 1.0).acos())
+                        .fold(f32::INFINITY, f32::min)
+                        * planet.radius;
+                    assert!(
+                        nearest > planet.track_width * 0.5 + 1.0,
+                        "scarp {k}, {} at {p:?}: {nearest} m from track centre",
+                        mesh.name
+                    );
+                }
             }
         }
+        let _ = std::fs::remove_dir_all(&out);
     }
 }
