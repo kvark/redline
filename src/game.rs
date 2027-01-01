@@ -110,8 +110,6 @@ pub struct Game {
     start_countdown: Option<countdown::StartCountdown>,
     /// Brief lap / FINAL LAP / FINISH / best-sector banner (visual only; never blocks drive).
     lap_callout: Option<lap_callout::LapCallout>,
-    /// Render-only queue; rebuilt from active HUD callouts.
-    callout_stack: crate::callout_stack::CalloutStack,
     /// Post-FINISH placement board; skipped for scripts/smoke.
     race_results: Option<results::RaceResults>,
     /// Board captured at the line, shown once the FINISH banner clears.
@@ -373,7 +371,6 @@ impl Game {
             start_countdown: wants_lights(cli.script, cli.smoke_frames)
                 .then(countdown::StartCountdown::new),
             lap_callout: None,
-            callout_stack: crate::callout_stack::CalloutStack::default(),
             race_results: None,
             pending_results: None,
             launch: wants_lights(cli.script, cli.smoke_frames)
@@ -434,7 +431,6 @@ impl Game {
         self.is_paused = true;
         self.start_countdown = None;
         self.lap_callout = None;
-        self.callout_stack = Default::default();
         self.race_results = None;
         self.throttle_forward = false;
         self.throttle_reverse = false;
@@ -475,7 +471,6 @@ impl Game {
         self.steer_right = false;
         self.controller = control::PlayerController::default();
         self.lap_callout = None;
-        self.callout_stack = Default::default();
         self.race_results = None;
         self.pending_results = None;
         self.gap_timer.reset();
@@ -731,7 +726,6 @@ impl Game {
         self.emit_dust();
         self.emit_wind_dust();
         self.listen(drive_locked);
-        self.sync_callout_stack();
         if !drive_locked {
             self.record_sample(&pose, linear, angular, forward_speed, lateral_speed);
         }

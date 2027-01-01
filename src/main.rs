@@ -23,7 +23,6 @@ mod audio_out;
 #[cfg(any(target_arch = "wasm32", test))]
 mod audio_web;
 mod boost_pad;
-mod callout_stack;
 mod championship;
 mod config;
 mod control;

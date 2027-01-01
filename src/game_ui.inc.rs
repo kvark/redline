@@ -264,7 +264,6 @@ impl Game {
             self.hud_lapper.restart();
         }
         self.lap_callout = None;
-        self.callout_stack = Default::default();
         self.race_results = None;
         for driver in self.ai_drivers.iter_mut() {
             driver.race.reset();
@@ -298,11 +297,21 @@ impl Game {
             if self.in_menu {
                 self.populate_menu(egui_ctx);
             } else {
+                let callout_y = center_callout_y(
+                    self.launch.as_ref().and_then(|s| s.banner()).is_some(),
+                    self.vehicle
+                        .pad_boost_intensity()
+                        .max(self.launch_thrust())
+                        .max(self.vehicle.ribbon_boost_intensity()),
+                    self.start_countdown.is_none() && self.lap_callout.is_some(),
+                );
                 self.populate_countdown(egui_ctx);
+                self.populate_launch_banner(egui_ctx, callout_y[0]);
+                self.populate_lap_callout(egui_ctx, callout_y[2]);
                 self.populate_results(egui_ctx);
-                // Explicit layers: lines on Background, callouts on Foreground.
+                // Explicit layers: lines on Background, BOOST on Foreground.
                 self.populate_speed_lines(egui_ctx);
-                self.populate_callout_stack(egui_ctx);
+                self.populate_boost_indicator(egui_ctx, callout_y[1]);
                 self.populate_race_hud(egui_ctx);
                 if self.race_overlay.is_some() {
                     let ctx = egui_ctx.ctx().clone();
@@ -436,6 +445,36 @@ impl Game {
         painter.add(egui::Shape::mesh(mesh));
     }
 
+    fn populate_boost_indicator(&self, ui: &egui::Ui, y: f32) {
+        let pad = self.vehicle.pad_boost_intensity().max(self.launch_thrust());
+        let rejoin = self.vehicle.ribbon_boost_intensity();
+        let level = pad.max(rejoin);
+        if level <= 0.01 {
+            return;
+        }
+        let alpha = (170.0 + 85.0 * level) as u8;
+        let color = if pad >= rejoin {
+            egui::Color32::from_rgba_unmultiplied(90, 230, 255, alpha)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(255, 170, 70, alpha)
+        };
+        egui::Area::new(egui::Id::new("boost_indicator"))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, y))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new("» BOOST «")
+                            .size(30.0 + 10.0 * level)
+                            .strong()
+                            .color(color),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Extend),
+                );
+            });
+    }
+
     fn countdown_locks_drive(&self) -> bool {
         self.start_countdown
             .as_ref()
@@ -479,168 +518,84 @@ impl Game {
             });
     }
 
-    fn sync_callout_stack(&mut self) {
-        use crate::callout_stack::{Callout, Id};
-
-        let launch = self
-            .launch
-            .as_ref()
-            .and_then(|s| s.banner())
-            .map(|rating| Callout::new(Id::Launch(rating)));
-
-        let pad = self.vehicle.pad_boost_intensity().max(self.launch_thrust());
-        let rejoin = self.vehicle.ribbon_boost_intensity();
-        let level = pad.max(rejoin);
-        let boost = (level > 0.01).then(|| Callout {
-            boost_level: level,
-            pad: pad >= rejoin,
-            ..Callout::new(Id::Boost)
-        });
-
-        // Don't fight the start lights for screen center.
-        let lap = if self.start_countdown.is_none() {
-            self.lap_callout.as_ref().map(|banner| Callout {
-                age: banner.age(),
-                finish_time: if banner.kind() == lap_callout::CalloutKind::Finish {
-                    self.race.last_lap_time
-                } else {
-                    None
-                },
-                ..Callout::new(Id::Lap(banner.kind()))
-            })
-        } else {
-            None
+    fn populate_launch_banner(&self, ui: &egui::Ui, y: f32) {
+        let Some(rating) = self.launch.as_ref().and_then(|s| s.banner()) else {
+            return;
         };
-        self.callout_stack
-            .sync(self.sim_time, [launch, boost, lap]);
+        let color = match rating {
+            launch::Rating::Perfect => egui::Color32::from_rgb(90, 230, 255),
+            launch::Rating::Good => egui::Color32::from_rgb(120, 255, 140),
+            launch::Rating::Jump => egui::Color32::from_rgb(255, 90, 90),
+            launch::Rating::Late => egui::Color32::from_rgb(220, 200, 160),
+        };
+        egui::Area::new(egui::Id::new("launch_banner"))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, y))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .show(ui.ctx(), |ui| {
+                ui.label(
+                    egui::RichText::new(rating.label())
+                        .size(36.0)
+                        .strong()
+                        .color(color),
+                );
+            });
     }
 
-    fn populate_callout_stack(&self, ui: &egui::Ui) {
-        use crate::callout_stack::{Callout, GAP, Id, TOP};
-
-        let ctx = ui.ctx();
-        let rect = ctx.content_rect();
-        let mut top = if rect.height() >= 400.0 { TOP } else { 12.0 };
-
-        for slot in 0..2 {
-            let current = self.callout_stack.slots[slot].map(|entry| entry.callout);
-            let fading = self.callout_stack.fading(slot, self.sim_time);
-            if current.is_none() && fading.is_none() {
-                continue;
-            }
-
-            let draw = |callout: Callout, fading: bool, opacity: f32| -> f32 {
-                let (title, subtitle, color, size) = match callout.id {
-                    Id::Boost => {
-                        let level = callout.boost_level;
-                        let alpha = (170.0 + 85.0 * level) as u8;
-                        let color = if callout.pad {
-                            egui::Color32::from_rgba_unmultiplied(90, 230, 255, alpha)
-                        } else {
-                            egui::Color32::from_rgba_unmultiplied(255, 170, 70, alpha)
-                        };
-                        ("» BOOST «", None, color, 30.0 + 10.0 * level)
-                    }
-                    Id::Launch(rating) => {
-                        let color = match rating {
-                            launch::Rating::Perfect => egui::Color32::from_rgb(90, 230, 255),
-                            launch::Rating::Good => egui::Color32::from_rgb(120, 255, 140),
-                            launch::Rating::Jump => egui::Color32::from_rgb(255, 90, 90),
-                            launch::Rating::Late => egui::Color32::from_rgb(220, 200, 160),
-                        };
-                        (rating.label(), None, color, 36.0)
-                    }
-                    Id::Lap(kind) => match kind {
-                        lap_callout::CalloutKind::LapComplete { lap_time } => (
-                            "LAP",
-                            Some(format_time(lap_time)),
-                            egui::Color32::from_rgb(120, 220, 255),
-                            64.0,
-                        ),
-                        lap_callout::CalloutKind::FinalLap { previous_lap } => (
-                            "FINAL LAP",
-                            Some(format_time(previous_lap)),
-                            egui::Color32::from_rgb(255, 90, 90),
-                            72.0,
-                        ),
-                        lap_callout::CalloutKind::Finish => (
-                            "FINISH",
-                            callout.finish_time.map(format_time),
-                            egui::Color32::from_rgb(120, 255, 140),
-                            64.0,
-                        ),
-                        lap_callout::CalloutKind::SectorBest { sector_time } => (
-                            "BEST SECTOR",
-                            Some(format_time(sector_time)),
-                            egui::Color32::from_rgb(200, 120, 255),
-                            42.0,
-                        ),
-                    },
-                };
-
-                let sub_color = egui::Color32::from_rgba_unmultiplied(240, 240, 240, 220);
-                let spacing = ctx.global_style().spacing.item_spacing.y;
-                let height = ctx.fonts_mut(|fonts| {
-                    let title_height = fonts
-                        .layout_no_wrap(title.to_owned(), egui::FontId::proportional(size), color)
-                        .size()
-                        .y;
-                    let subtitle_height = subtitle.as_ref().map_or(0.0, |sub| {
-                        spacing
-                            + fonts
-                                .layout_no_wrap(
-                                    sub.clone(),
-                                    egui::FontId::proportional(28.0),
-                                    sub_color,
-                                )
-                                .size()
-                                .y
-                    });
-                    title_height + subtitle_height
-                });
-
-                egui::Area::new(egui::Id::new(("callout_stack", slot, fading)))
-                    .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, top))
-                    .order(egui::Order::Foreground)
-                    .interactable(false)
-                    .show(ctx, |ui| {
-                        if opacity < 1.0 {
-                            ui.multiply_opacity(opacity);
-                        }
-                        let content = |ui: &mut egui::Ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(title).size(size).strong().color(color),
-                                )
-                                .wrap_mode(egui::TextWrapMode::Extend),
-                            );
-                            if let Some(sub) = subtitle.as_deref() {
-                                ui.label(
-                                    egui::RichText::new(sub)
-                                        .size(28.0)
-                                        .color(sub_color),
-                                );
-                            }
-                        };
-                        if matches!(callout.id, Id::Lap(_)) {
-                            ui.vertical_centered(|ui| content(ui));
-                        } else {
-                            content(ui);
-                        }
-                    });
-                height
-            };
-
-            let mut height: f32 = 0.0;
-            if let Some((old, opacity)) = fading {
-                height = height.max(draw(old, true, opacity));
-            }
-            if let Some(callout) = current {
-                let opacity = fading.map_or(1.0, |(_, old)| 1.0 - old);
-                height = height.max(draw(callout, false, opacity));
-            }
-            top += height + GAP;
+    fn populate_lap_callout(&self, ui: &egui::Ui, y: f32) {
+        let Some(banner) = self.lap_callout.as_ref() else {
+            return;
+        };
+        // Don't fight the start lights for screen center.
+        if self.start_countdown.is_some() {
+            return;
         }
+        let (title, subtitle, color, title_size) = match banner.kind() {
+            lap_callout::CalloutKind::LapComplete { lap_time } => (
+                "LAP",
+                Some(format_time(lap_time)),
+                egui::Color32::from_rgb(120, 220, 255),
+                64.0,
+            ),
+            lap_callout::CalloutKind::FinalLap { previous_lap } => (
+                "FINAL LAP",
+                Some(format_time(previous_lap)),
+                egui::Color32::from_rgb(255, 90, 90),
+                72.0,
+            ),
+            lap_callout::CalloutKind::Finish => (
+                "FINISH",
+                self.race.last_lap_time.map(format_time),
+                egui::Color32::from_rgb(120, 255, 140),
+                64.0,
+            ),
+            lap_callout::CalloutKind::SectorBest { sector_time } => (
+                "BEST SECTOR",
+                Some(format_time(sector_time)),
+                egui::Color32::from_rgb(200, 120, 255),
+                42.0,
+            ),
+        };
+        egui::Area::new(egui::Id::new("lap_callout"))
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, y))
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new(title)
+                            .size(title_size)
+                            .strong()
+                            .color(color),
+                    );
+                    if let Some(sub) = subtitle {
+                        ui.label(
+                            egui::RichText::new(sub)
+                                .size(28.0)
+                                .color(egui::Color32::from_rgba_unmultiplied(240, 240, 240, 220)),
+                        );
+                    }
+                });
+            });
     }
 
     fn populate_results(&mut self, ui: &egui::Ui) {
@@ -1083,5 +1038,40 @@ fn push_ring(
             mesh.add_triangle(c0 + s, c0 + s + 1, c1 + s + 1);
             mesh.add_triangle(c0 + s, c1 + s + 1, c1 + s);
         }
+    }
+}
+
+/// Pack active centre callouts downward: launch, boost, then lap/sector.
+fn center_callout_y(launch: bool, boost: f32, lap: bool) -> [f32; 3] {
+    let heights = [
+        launch.then_some(42.0),
+        (boost > 0.01).then_some(36.0 + 10.0 * boost),
+        lap.then_some(0.0), // Always last, so its height does not affect the layout.
+    ];
+    let mut y = 36.0;
+    heights.map(|height| {
+        let top = y;
+        if let Some(height) = height {
+            y += height + 12.0;
+        }
+        top
+    })
+}
+
+#[cfg(test)]
+mod center_callout_tests {
+    #[test]
+    fn packs_active_subsets_in_order() {
+        use super::center_callout_y as layout;
+        assert_eq!(layout(true, 0.0, false)[0], 36.0);
+        assert_eq!(layout(false, 1.0, false)[1], 36.0);
+        assert_eq!(layout(false, 0.0, true)[2], 36.0);
+        assert_eq!(layout(true, 1.0, true), [36.0, 90.0, 148.0]);
+        let boost_lap = layout(false, 1.0, true);
+        assert_eq!((boost_lap[1], boost_lap[2]), (36.0, 94.0));
+        let launch_lap = layout(true, 0.0, true);
+        assert_eq!((launch_lap[0], launch_lap[2]), (36.0, 90.0));
+        let launch_boost = layout(true, 0.5, false);
+        assert_eq!((launch_boost[0], launch_boost[1]), (36.0, 90.0));
     }
 }
