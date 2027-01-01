@@ -264,7 +264,7 @@ impl Game {
             self.hud_lapper.restart();
         }
         self.lap_callout = None;
-self.callout_stack = Default::default();
+        self.callout_stack = Default::default();
         self.race_results = None;
         for driver in self.ai_drivers.iter_mut() {
             driver.race.reset();
