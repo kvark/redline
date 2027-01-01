@@ -495,7 +495,9 @@ mod tests {
             let top = glam::Vec3::from(caps[0]);
             let bottom = glam::Vec3::from(caps[n + 1]);
             let up = top - bottom;
-            for (i, tri) in mesh.indices[6 * n..].chunks_exact(3).enumerate() {
+            let cap_indices = &mesh.indices[6 * n..];
+            for i in 0..cap_indices.len() / 3 {
+                let tri = &cap_indices[i * 3..i * 3 + 3];
                 let a = glam::Vec3::from(mesh.positions[tri[0] as usize]);
                 let b = glam::Vec3::from(mesh.positions[tri[1] as usize]);
                 let c = glam::Vec3::from(mesh.positions[tri[2] as usize]);
