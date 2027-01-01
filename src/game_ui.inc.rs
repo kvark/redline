@@ -614,9 +614,9 @@ self.callout_stack = Default::default();
                                 )
                                 .wrap_mode(egui::TextWrapMode::Extend),
                             );
-                            if let Some(sub) = &subtitle {
+                            if let Some(sub) = subtitle.as_deref() {
                                 ui.label(
-                                    egui::RichText::new(sub.as_str())
+                                    egui::RichText::new(sub)
                                         .size(28.0)
                                         .color(sub_color),
                                 );

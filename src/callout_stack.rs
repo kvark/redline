@@ -75,7 +75,7 @@ impl CalloutStack {
 
         let mut fresh = [false; 3];
         for (i, (previous, next)) in self.previous.iter().zip(&active).enumerate() {
-            fresh[i] = match (previous, next) {
+            fresh[i] = match (*previous, *next) {
                 (Some(old), Some(new)) => !old.same_event(new),
                 (None, Some(_)) => true,
                 (_, None) => false,
@@ -84,7 +84,7 @@ impl CalloutStack {
 
         // Each source has one channel. Drop ended or superseded channel contents.
         for slot in &mut self.slots {
-            if let Some(entry) = slot {
+            if let Some(entry) = slot.as_mut() {
                 let i = channel(entry.callout.id);
                 match active[i] {
                     Some(next) if !fresh[i] => entry.callout = next,
@@ -93,9 +93,9 @@ impl CalloutStack {
             }
         }
 
-        for (callout, is_new) in active.iter().zip(fresh) {
+        for (callout, is_new) in active.into_iter().zip(fresh) {
             if let (Some(callout), true) = (callout, is_new) {
-                self.push(*callout, now);
+                self.push(callout, now);
             }
         }
         self.previous = active;
