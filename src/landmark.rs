@@ -44,21 +44,48 @@ struct Slab {
     color: [f32; 4],
 }
 
+/// Whether a counterclockwise outline is star-shaped around its vertex centroid.
+fn star_shaped(outline: &[[f32; 2]]) -> bool {
+    let n = outline.len();
+    let cx = outline.iter().map(|p| p[0]).sum::<f32>() / n as f32;
+    let cz = outline.iter().map(|p| p[1]).sum::<f32>() / n as f32;
+    (0..n).all(|k| {
+        let a = outline[k];
+        let b = outline[(k + 1) % n];
+        (a[0] - cx) * (b[1] - cz) - (a[1] - cz) * (b[0] - cx) > 0.0
+    })
+}
+
 /// Shared procedural helper: a deterministic jittered polygon, extruded and
 /// closed, with one flat normal per face.
 fn extruded_polygon(slab: &Slab) -> crate::glb::MeshData {
     let mut rng = FacetRng::new(slab.seed);
     let n = slab.sides.max(3);
-    let mut outline = Vec::with_capacity(n);
-    for k in 0..n {
-        let a = k as f32 * std::f32::consts::TAU / n as f32;
-        let (s, c) = a.sin_cos();
-        let radial = 1.0 + slab.jitter * rng.signed();
-        let along = slab.jitter * 0.35 * rng.signed();
-        outline.push([
-            c * slab.radius[0] * radial - s * slab.radius[0] * along,
-            s * slab.radius[1] * radial + c * slab.radius[1] * along,
-        ]);
+    // Radial jitter keeps every vertex on its own ray, in angular order.
+    let jitter = slab.jitter.clamp(0.0, 0.35);
+    let mut factors = Vec::with_capacity(n);
+    let rays: Vec<[f32; 2]> = (0..n)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / n as f32;
+            let (s, c) = a.sin_cos();
+            factors.push(jitter * rng.signed());
+            [c * slab.radius[0], s * slab.radius[1]]
+        })
+        .collect();
+    let mut outline: Vec<[f32; 2]>;
+    loop {
+        outline = rays
+            .iter()
+            .zip(&factors)
+            .map(|(ray, f)| [ray[0] * (1.0 + f), ray[1] * (1.0 + f)])
+            .collect();
+        if star_shaped(&outline) || factors.iter().all(|f| f.abs() < 1e-6) {
+            break;
+        }
+        // Reduce the jitter until the centroid sees the whole outline.
+        for f in &mut factors {
+            *f *= 0.5;
+        }
     }
 
     let (sx, cx) = slab.tilt[0].sin_cos();
@@ -105,11 +132,21 @@ fn extruded_polygon(slab: &Slab) -> crate::glb::MeshData {
         let j = (k + 1) % n;
         face(&[bottom[k], bottom[j], top[j], top[k]]);
     }
-    // Caps.
-    let mut top_cap = top.clone();
-    top_cap.reverse();
-    face(&top_cap);
-    face(&bottom);
+    // Caps: fan from a centre vertex, since jittered outlines can be concave.
+    let centre = |ring: &[[f32; 3]]| -> [f32; 3] {
+        (ring
+            .iter()
+            .fold(glam::Vec3::ZERO, |sum, p| sum + glam::Vec3::from(*p))
+            / ring.len() as f32)
+            .into()
+    };
+    let top_centre = centre(&top);
+    let bottom_centre = centre(&bottom);
+    for k in 0..n {
+        let j = (k + 1) % n;
+        face(&[top_centre, top[j], top[k]]);
+        face(&[bottom_centre, bottom[k], bottom[j]]);
+    }
 
     let nverts = positions.len();
     crate::glb::MeshData {
@@ -227,48 +264,48 @@ fn frost_shelf() -> Vec<crate::glb::MeshData> {
 fn caldera_rim() -> Vec<crate::glb::MeshData> {
     let blocks = [
         (
-            [4.6, 3.4],
-            0.0,
-            9.0,
+            [2.8, 7.0],
+            -3.0,
+            12.0,
             [0.0, 0.0, 0.0],
-            [0.10, 0.04],
-            0.86,
+            [0.04, 0.02],
+            0.90,
             [0.78, 0.70, 0.62, 1.0],
         ),
         (
-            [3.6, 2.8],
-            7.6,
-            16.5,
-            [-0.8, 0.0, 0.4],
-            [-0.06, 0.08],
-            0.80,
+            [2.6, 5.8],
+            10.5,
+            26.0,
+            [0.0, 0.0, 0.8],
+            [-0.02, 0.01],
+            0.86,
             [0.70, 0.62, 0.56, 1.0],
         ),
         (
-            [2.6, 2.2],
-            15.2,
-            24.0,
-            [0.6, 0.0, -0.3],
-            [0.05, -0.07],
-            0.72,
+            [2.2, 4.6],
+            24.5,
+            42.0,
+            [0.0, 0.0, -0.4],
+            [0.01, -0.01],
+            0.78,
             [0.84, 0.76, 0.66, 1.0],
         ),
-        // Slumped block leaning off the scarp.
+        // Slumped blocks leaning off the scarp along the track.
         (
-            [2.8, 2.4],
-            0.0,
-            7.5,
-            [4.2, 0.0, 2.6],
-            [0.28, 0.16],
+            [2.7, 3.8],
+            -3.0,
+            9.0,
+            [0.0, 0.0, 8.0],
+            [0.18, 0.02],
             0.62,
             [0.64, 0.56, 0.50, 1.0],
         ),
         (
-            [2.2, 1.8],
-            0.0,
-            5.4,
-            [-3.8, 0.0, -2.2],
-            [-0.22, 0.12],
+            [2.5, 3.4],
+            -3.0,
+            7.0,
+            [0.0, 0.0, -8.0],
+            [-0.16, 0.02],
             0.58,
             [0.60, 0.52, 0.48, 1.0],
         ),
@@ -351,7 +388,7 @@ pub fn spawn(
         let side = sample.normal.cross(sample.tangent).normalize_or_zero();
         let gap = planet.track_width * 0.5
             + if landmark == Landmark::CalderaRim {
-                6.0
+                4.5
             } else if landmark == Landmark::CanyonWall {
                 8.0
             } else {
@@ -369,10 +406,15 @@ pub fn spawn(
         } else {
             sample.tangent
                 * (if landmark == Landmark::CalderaRim {
-                    48.0
+                    12.0
                 } else {
                     70.0
-                } + k as f32 * 18.0)
+                } + k as f32
+                    * if landmark == Landmark::CalderaRim {
+                        6.0
+                    } else {
+                        18.0
+                    })
         };
         let mut dir = (sample.position + ahead + side * gap * sign).normalize_or_zero();
         if landmark == Landmark::CalderaRim {
